@@ -229,6 +229,79 @@ export function analyzeSchematic(graph: ProjectGraph): {
     }
   }
 
+  // Interconnect validity checks: dangling handles, multi-driver inputs, signal domain mismatches
+  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+  const inputDrivers = new Map<string, { nodeId: string; nodeName: string; handleLabel: string; sources: string[] }>();
+
+  for (const edge of graph.edges) {
+    const srcNode = nodeMap.get(edge.source);
+    const tgtNode = nodeMap.get(edge.target);
+    if (!srcNode || !tgtNode) {
+      diagnostics.push({
+        id: `dangling_edge_${edge.id}`,
+        severity: 'error',
+        code: 'DRC_DANGLING_EDGE',
+        message: `Net "${edge.id}" references a missing source or target block.`,
+      });
+      continue;
+    }
+
+    const srcHandle = edge.sourceHandle
+      ? srcNode.data.outputs.find((o) => o.id === edge.sourceHandle)
+      : srcNode.data.outputs[0];
+    const tgtHandle = edge.targetHandle
+      ? tgtNode.data.inputs.find((i) => i.id === edge.targetHandle)
+      : tgtNode.data.inputs[0];
+
+    if (!srcHandle || !tgtHandle) {
+      diagnostics.push({
+        id: `dangling_handle_${edge.id}`,
+        severity: 'error',
+        code: 'DRC_DANGLING_HANDLE',
+        nodeId: !srcHandle ? srcNode.id : tgtNode.id,
+        message: `Net "${edge.id}" (${srcNode.data.instanceName} → ${tgtNode.data.instanceName}) references an invalid port handle.`,
+      });
+      continue;
+    }
+
+    const driverKey = `${tgtNode.id}::${tgtHandle.id}`;
+    const existing = inputDrivers.get(driverKey) || {
+      nodeId: tgtNode.id,
+      nodeName: tgtNode.data.instanceName,
+      handleLabel: tgtHandle.label || tgtHandle.id,
+      sources: [],
+    };
+    existing.sources.push(`${srcNode.data.instanceName}.${srcHandle.label || srcHandle.id}`);
+    inputDrivers.set(driverKey, existing);
+
+    if (srcHandle.signal !== tgtHandle.signal) {
+      const severeMismatch =
+        (srcHandle.signal === 'analog' && tgtHandle.signal !== 'analog') ||
+        (tgtHandle.signal === 'analog' && srcHandle.signal !== 'analog') ||
+        (srcHandle.signal === 'hstx' && tgtHandle.signal !== 'hstx') ||
+        (tgtHandle.signal === 'hstx' && srcHandle.signal !== 'hstx');
+      diagnostics.push({
+        id: `sig_mismatch_${edge.id}`,
+        severity: severeMismatch ? 'error' : 'warning',
+        code: 'DRC_SIGNAL_MISMATCH',
+        nodeId: tgtNode.id,
+        message: `Signal domain mismatch on ${srcNode.data.instanceName}.${srcHandle.label || srcHandle.id} (${srcHandle.signal}) → ${tgtNode.data.instanceName}.${tgtHandle.label || tgtHandle.id} (${tgtHandle.signal}).`,
+      });
+    }
+  }
+
+  for (const [key, info] of inputDrivers.entries()) {
+    if (info.sources.length > 1) {
+      diagnostics.push({
+        id: `multi_driver_${key}`,
+        severity: 'error',
+        code: 'DRC_MULTI_DRIVER',
+        nodeId: info.nodeId,
+        message: `Input ${info.nodeName}.${info.handleLabel} has multiple drivers: ${info.sources.join(', ')}.`,
+      });
+    }
+  }
+
   // Hardware limit checks
   if (dmaUsed > 16) {
     diagnostics.push({

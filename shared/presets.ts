@@ -6,15 +6,17 @@ const presetDviPio: ProjectGraph = {
   id: 'pico2_dvi_pio_demo',
   slug: 'pico2_dvi_pio_demo',
   name: 'pico2_dvi_pio_demo',
-  description: 'HSTX DVI TMDS video output (GP12–GP15) with WS2812 PIO state machine, QuadDec encoder, DMA video stream, ADC, and XOR interrupt flag.',
+  description:
+    'HSTX DVI TMDS video output (GP12–GP15) paced by DMA, ADC-driven WS2812 PIO state machine (GP16), and QuadDec encoder (GP2/GP3) feeding Status_Reg edge-detect IRQ.',
   architecture: 'rp2350-arm-s',
   sysClockMhz: 150,
   updatedAt: NOW,
   nodes: [
+    // --- Row 1: Video / HSTX DVI Pipeline ---
     {
       id: 'clk_1',
       type: 'psocNode',
-      position: { x: 208, y: 16 },
+      position: { x: 16, y: 16 },
       data: {
         instanceName: 'Clock_1',
         subtitle: 'PLL_SYS',
@@ -29,100 +31,9 @@ const presetDviPio: ProjectGraph = {
       },
     },
     {
-      id: 'hstx_0',
-      type: 'psocNode',
-      position: { x: 528, y: 16 },
-      data: {
-        instanceName: 'HSTX_DVI_0',
-        subtitle: 'TMDS Encoder',
-        catalogId: 'hstx_dvi',
-        category: 'Video & DVI',
-        shape: 'block',
-        headerTheme: 'purple',
-        symbolKind: 'hstx',
-        inputs: [
-          { id: 'hsync', label: 'hsync', side: 'left', signal: 'clock' },
-          { id: 'vsync', label: 'vsync', side: 'left', signal: 'digital' },
-          { id: 'de', label: 'de', side: 'left', signal: 'digital' },
-          { id: 'drq', label: 'drq', side: 'left', signal: 'clock' },
-        ],
-        outputs: [
-          { id: 'tmds_clk', label: 'tmds_clk', side: 'right', signal: 'hstx' },
-          { id: 'tmds_d0', label: 'tmds_d0', side: 'right', signal: 'hstx' },
-          { id: 'tmds_d1', label: 'tmds_d1', side: 'right', signal: 'hstx' },
-          { id: 'tmds_d2', label: 'tmds_d2', side: 'right', signal: 'hstx' },
-        ],
-        properties: { protocol: 'DVI 640x480@60Hz', pins: [12, 13, 14, 15], frequencyLabel: '25.2 MHz' },
-      },
-    },
-    {
-      id: 'pin_dvi_clk',
-      type: 'psocNode',
-      position: { x: 768, y: 64 },
-      data: {
-        instanceName: 'Pin_DVI_CLK [GP14]',
-        subtitle: 'HSTX2',
-        catalogId: 'gpio_pin',
-        category: 'Analog & Digital Glue',
-        shape: 'pin',
-        headerTheme: 'purple',
-        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
-        outputs: [],
-        properties: { pin: 'GP14', gpio: 14, direction: 'OUT' },
-      },
-    },
-    {
-      id: 'pin_dvi_d0',
-      type: 'psocNode',
-      position: { x: 768, y: 97 },
-      data: {
-        instanceName: 'Pin_DVI_D0 [GP12]',
-        subtitle: 'HSTX0',
-        catalogId: 'gpio_pin',
-        category: 'Analog & Digital Glue',
-        shape: 'pin',
-        headerTheme: 'purple',
-        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
-        outputs: [],
-        properties: { pin: 'GP12', gpio: 12, direction: 'OUT' },
-      },
-    },
-    {
-      id: 'pin_dvi_d1',
-      type: 'psocNode',
-      position: { x: 768, y: 130 },
-      data: {
-        instanceName: 'Pin_DVI_D1 [GP13]',
-        subtitle: 'HSTX1',
-        catalogId: 'gpio_pin',
-        category: 'Analog & Digital Glue',
-        shape: 'pin',
-        headerTheme: 'purple',
-        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
-        outputs: [],
-        properties: { pin: 'GP13', gpio: 13, direction: 'OUT' },
-      },
-    },
-    {
-      id: 'pin_dvi_d2',
-      type: 'psocNode',
-      position: { x: 768, y: 163 },
-      data: {
-        instanceName: 'Pin_DVI_D2 [GP15]',
-        subtitle: 'HSTX3',
-        catalogId: 'gpio_pin',
-        category: 'Analog & Digital Glue',
-        shape: 'pin',
-        headerTheme: 'purple',
-        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
-        outputs: [],
-        properties: { pin: 'GP15', gpio: 15, direction: 'OUT' },
-      },
-    },
-    {
       id: 'ctrl_1',
       type: 'psocNode',
-      position: { x: 208, y: 160 },
+      position: { x: 16, y: 168 },
       data: {
         instanceName: 'Control_Reg_1',
         subtitle: 'Sync Control',
@@ -133,17 +44,17 @@ const presetDviPio: ProjectGraph = {
         symbolKind: 'reg',
         inputs: [],
         outputs: [
-          { id: 'c0', label: 'control_0', side: 'right', signal: 'digital' },
-          { id: 'c1', label: 'control_1', side: 'right', signal: 'digital' },
-          { id: 'c2', label: 'control_2', side: 'right', signal: 'digital' },
+          { id: 'c0', label: 'vsync_en', side: 'right', signal: 'digital' },
+          { id: 'c1', label: 'de_en', side: 'right', signal: 'digital' },
+          { id: 'c2', label: 'dma_trig', side: 'right', signal: 'digital' },
         ],
-        properties: { notes: 'Drives HSTX frame sync enable and PIO trigger' },
+        properties: { notes: 'Drives HSTX frame sync enable and video DMA trigger' },
       },
     },
     {
       id: 'dma_video',
       type: 'psocNode',
-      position: { x: 528, y: 256 },
+      position: { x: 280, y: 204 },
       data: {
         instanceName: 'DMA_Video_0',
         subtitle: 'Frame Buffer to HSTX',
@@ -164,9 +75,138 @@ const presetDviPio: ProjectGraph = {
       },
     },
     {
+      id: 'hstx_0',
+      type: 'psocNode',
+      position: { x: 544, y: 16 },
+      data: {
+        instanceName: 'HSTX_DVI_0',
+        subtitle: 'TMDS Encoder',
+        catalogId: 'hstx_dvi',
+        category: 'Video & DVI',
+        shape: 'block',
+        headerTheme: 'purple',
+        symbolKind: 'hstx',
+        inputs: [
+          { id: 'clk', label: 'clk', side: 'left', signal: 'clock' },
+          { id: 'vsync', label: 'vsync', side: 'left', signal: 'digital' },
+          { id: 'de', label: 'de', side: 'left', signal: 'digital' },
+          { id: 'drq', label: 'drq', side: 'left', signal: 'digital' },
+        ],
+        outputs: [
+          { id: 'tmds_clk', label: 'tmds_clk', side: 'right', signal: 'hstx' },
+          { id: 'tmds_d0', label: 'tmds_d0', side: 'right', signal: 'hstx' },
+          { id: 'tmds_d1', label: 'tmds_d1', side: 'right', signal: 'hstx' },
+          { id: 'tmds_d2', label: 'tmds_d2', side: 'right', signal: 'hstx' },
+        ],
+        properties: { protocol: 'DVI 640x480@60Hz', pins: [12, 13, 14, 15], frequencyLabel: '25.2 MHz' },
+      },
+    },
+    {
+      id: 'pin_dvi_clk',
+      type: 'psocNode',
+      position: { x: 808, y: 63 },
+      data: {
+        instanceName: 'Pin_DVI_CLK [GP14]',
+        subtitle: 'HSTX2',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'purple',
+        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
+        outputs: [],
+        properties: { pin: 'GP14', gpio: 14, direction: 'OUT' },
+      },
+    },
+    {
+      id: 'pin_dvi_d0',
+      type: 'psocNode',
+      position: { x: 808, y: 96 },
+      data: {
+        instanceName: 'Pin_DVI_D0 [GP12]',
+        subtitle: 'HSTX0',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'purple',
+        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
+        outputs: [],
+        properties: { pin: 'GP12', gpio: 12, direction: 'OUT' },
+      },
+    },
+    {
+      id: 'pin_dvi_d1',
+      type: 'psocNode',
+      position: { x: 808, y: 129 },
+      data: {
+        instanceName: 'Pin_DVI_D1 [GP13]',
+        subtitle: 'HSTX1',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'purple',
+        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
+        outputs: [],
+        properties: { pin: 'GP13', gpio: 13, direction: 'OUT' },
+      },
+    },
+    {
+      id: 'pin_dvi_d2',
+      type: 'psocNode',
+      position: { x: 808, y: 162 },
+      data: {
+        instanceName: 'Pin_DVI_D2 [GP15]',
+        subtitle: 'HSTX3',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'purple',
+        inputs: [{ id: 'in', label: '', side: 'left', signal: 'hstx' }],
+        outputs: [],
+        properties: { pin: 'GP15', gpio: 15, direction: 'OUT' },
+      },
+    },
+
+    // --- Row 2: ADC Brightness Sensor -> WS2812 PIO Pipeline ---
+    {
+      id: 'pin_adc0',
+      type: 'psocNode',
+      position: { x: 16, y: 398 },
+      data: {
+        instanceName: 'Pin_ADC0 [GP26]',
+        subtitle: 'ADC0',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'amber',
+        inputs: [],
+        outputs: [{ id: 'out', label: '', side: 'right', signal: 'analog' }],
+        properties: { pin: 'GP26', gpio: 26, direction: 'IN' },
+      },
+    },
+    {
+      id: 'adc_0',
+      type: 'psocNode',
+      position: { x: 280, y: 356 },
+      data: {
+        instanceName: 'ADC_SAR_0',
+        subtitle: '12-bit 500 ksps',
+        catalogId: 'adc_sar',
+        category: 'Core Peripherals',
+        shape: 'block',
+        headerTheme: 'amber',
+        symbolKind: 'adc',
+        inputs: [{ id: 'ain', label: 'ain', side: 'left', signal: 'analog' }],
+        outputs: [
+          { id: 'soc', label: 'soc', side: 'right', signal: 'digital' },
+          { id: 'data', label: 'data', side: 'right', signal: 'digital' },
+        ],
+        properties: { gpio: 26, pin: 'GP26', resolutionBits: 12, sampleRateKsps: 500 },
+      },
+    },
+    {
       id: 'pio_ws2812',
       type: 'psocNode',
-      position: { x: 528, y: 416 },
+      position: { x: 544, y: 332 },
       data: {
         instanceName: 'PIO_SM_0',
         subtitle: 'WS2812',
@@ -177,8 +217,8 @@ const presetDviPio: ProjectGraph = {
         symbolKind: 'ws2812',
         inputs: [
           { id: 'pull', label: 'pull', side: 'left', signal: 'digital' },
-          { id: 'clk', label: 'clk', side: 'left', signal: 'clock' },
           { id: 'tx', label: 'tx', side: 'left', signal: 'digital' },
+          { id: 'clk', label: 'clk', side: 'left', signal: 'clock' },
         ],
         outputs: [
           { id: 'out', label: 'out', side: 'right', signal: 'digital' },
@@ -187,7 +227,7 @@ const presetDviPio: ProjectGraph = {
         properties: {
           pioBlock: 'PIO0',
           stateMachine: 'SM0',
-          clockDiv: 1.0,
+          clockDiv: 18.75,
           fifoJoin: 'TX',
           gpio: 16,
           pin: 'GP16',
@@ -214,7 +254,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pin_ws2812',
       type: 'psocNode',
-      position: { x: 768, y: 473 },
+      position: { x: 808, y: 388 },
       data: {
         instanceName: 'Pin_WS2812 [GP16]',
         subtitle: 'NeoPixel',
@@ -227,10 +267,44 @@ const presetDviPio: ProjectGraph = {
         properties: { pin: 'GP16', gpio: 16, direction: 'OUT' },
       },
     },
+
+    // --- Row 3: Quadrature Encoder -> Status_Reg -> XOR Edge Detect -> ISR ---
+    {
+      id: 'pin_enca',
+      type: 'psocNode',
+      position: { x: 16, y: 564 },
+      data: {
+        instanceName: 'Pin_EncA [GP2]',
+        subtitle: 'ENC_A',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'green',
+        inputs: [],
+        outputs: [{ id: 'out', label: '', side: 'right', signal: 'digital' }],
+        properties: { pin: 'GP2', gpio: 2, direction: 'IN' },
+      },
+    },
+    {
+      id: 'pin_encb',
+      type: 'psocNode',
+      position: { x: 16, y: 598 },
+      data: {
+        instanceName: 'Pin_EncB [GP3]',
+        subtitle: 'ENC_B',
+        catalogId: 'gpio_pin',
+        category: 'Analog & Digital Glue',
+        shape: 'pin',
+        headerTheme: 'green',
+        inputs: [],
+        outputs: [{ id: 'out', label: '', side: 'right', signal: 'digital' }],
+        properties: { pin: 'GP3', gpio: 3, direction: 'IN' },
+      },
+    },
     {
       id: 'pio_quaddec',
       type: 'psocNode',
-      position: { x: 208, y: 352 },
+      position: { x: 280, y: 520 },
       data: {
         instanceName: 'PIO_SM_1',
         subtitle: 'QuadDec',
@@ -242,7 +316,6 @@ const presetDviPio: ProjectGraph = {
         inputs: [
           { id: 'quadA', label: 'quadA', side: 'left', signal: 'digital' },
           { id: 'quadB', label: 'quadB', side: 'left', signal: 'digital' },
-          { id: 'reset', label: 'reset', side: 'left', signal: 'digital' },
         ],
         outputs: [{ id: 'count', label: 'count', side: 'right', signal: 'digital' }],
         properties: {
@@ -272,41 +345,9 @@ const presetDviPio: ProjectGraph = {
       },
     },
     {
-      id: 'pin_enca',
-      type: 'psocNode',
-      position: { x: 16, y: 400 },
-      data: {
-        instanceName: 'Pin_EncA [GP2]',
-        subtitle: 'ENC_A',
-        catalogId: 'gpio_pin',
-        category: 'Analog & Digital Glue',
-        shape: 'pin',
-        headerTheme: 'green',
-        inputs: [],
-        outputs: [{ id: 'out', label: '', side: 'right', signal: 'digital' }],
-        properties: { pin: 'GP2', gpio: 2, direction: 'IN' },
-      },
-    },
-    {
-      id: 'pin_encb',
-      type: 'psocNode',
-      position: { x: 16, y: 434 },
-      data: {
-        instanceName: 'Pin_EncB [GP3]',
-        subtitle: 'ENC_B',
-        catalogId: 'gpio_pin',
-        category: 'Analog & Digital Glue',
-        shape: 'pin',
-        headerTheme: 'green',
-        inputs: [],
-        outputs: [{ id: 'out', label: '', side: 'right', signal: 'digital' }],
-        properties: { pin: 'GP3', gpio: 3, direction: 'IN' },
-      },
-    },
-    {
       id: 'status_1',
       type: 'psocNode',
-      position: { x: 208, y: 556 },
+      position: { x: 544, y: 520 },
       data: {
         instanceName: 'Status_Reg_1',
         subtitle: 'Encoder Status',
@@ -315,7 +356,7 @@ const presetDviPio: ProjectGraph = {
         shape: 'block',
         headerTheme: 'green',
         symbolKind: 'reg',
-        inputs: [],
+        inputs: [{ id: 'enc', label: 'enc_in', side: 'left', signal: 'digital' }],
         outputs: [
           { id: 's0', label: 'status_0', side: 'right', signal: 'digital' },
           { id: 's1', label: 'status_1', side: 'right', signal: 'digital' },
@@ -326,7 +367,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'xor_1',
       type: 'psocNode',
-      position: { x: 568, y: 594 },
+      position: { x: 776, y: 552 },
       data: {
         instanceName: 'XOR_1',
         subtitle: 'Edge Detect',
@@ -345,7 +386,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'isr_enc',
       type: 'psocNode',
-      position: { x: 768, y: 608 },
+      position: { x: 912, y: 562 },
       data: {
         instanceName: 'ISR_Encoder_Change',
         subtitle: 'IRQ_PIO0_0',
@@ -358,41 +399,31 @@ const presetDviPio: ProjectGraph = {
         properties: { interruptPriority: 1 },
       },
     },
-    {
-      id: 'adc_0',
-      type: 'psocNode',
-      position: { x: 16, y: 16 },
-      data: {
-        instanceName: 'ADC_SAR_0',
-        subtitle: '12-bit 500 ksps',
-        catalogId: 'adc_sar',
-        category: 'Core Peripherals',
-        shape: 'block',
-        headerTheme: 'amber',
-        symbolKind: 'adc',
-        inputs: [{ id: 'ain', label: 'ain', side: 'left', signal: 'analog' }],
-        outputs: [{ id: 'data', label: 'data', side: 'right', signal: 'digital' }],
-        properties: { gpio: 26, pin: 'GP26', resolutionBits: 12, sampleRateKsps: 500 },
-      },
-    },
   ],
   edges: [
-    { id: 'e1', source: 'clk_1', sourceHandle: 'clk_out', target: 'hstx_0', targetHandle: 'hsync', type: 'orthogonal', data: { signal: 'clock' } },
+    // Video / HSTX DVI pipeline
+    { id: 'e1', source: 'clk_1', sourceHandle: 'clk_out', target: 'hstx_0', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
     { id: 'e2', source: 'clk_1', sourceHandle: 'clk_out', target: 'pio_ws2812', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
-    { id: 'e3', source: 'hstx_0', sourceHandle: 'tmds_clk', target: 'pin_dvi_clk', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
-    { id: 'e4', source: 'hstx_0', sourceHandle: 'tmds_d0', target: 'pin_dvi_d0', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
-    { id: 'e5', source: 'hstx_0', sourceHandle: 'tmds_d1', target: 'pin_dvi_d1', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
-    { id: 'e6', source: 'hstx_0', sourceHandle: 'tmds_d2', target: 'pin_dvi_d2', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
-    { id: 'e7', source: 'ctrl_1', sourceHandle: 'c0', target: 'hstx_0', targetHandle: 'vsync', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e8', source: 'ctrl_1', sourceHandle: 'c1', target: 'pio_ws2812', targetHandle: 'pull', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e9', source: 'dma_video', sourceHandle: 'tr_out', target: 'hstx_0', targetHandle: 'de', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e10', source: 'pio_ws2812', sourceHandle: 'out', target: 'pin_ws2812', targetHandle: 'in', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e11', source: 'pin_enca', sourceHandle: 'out', target: 'pio_quaddec', targetHandle: 'quadA', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e12', source: 'pin_encb', sourceHandle: 'out', target: 'pio_quaddec', targetHandle: 'quadB', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e13', source: 'pio_quaddec', sourceHandle: 'count', target: 'dma_video', targetHandle: 'drq', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e14', source: 'status_1', sourceHandle: 's0', target: 'xor_1', targetHandle: 'a', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e15', source: 'status_1', sourceHandle: 's1', target: 'xor_1', targetHandle: 'b', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'e16', source: 'xor_1', sourceHandle: 'out', target: 'isr_enc', targetHandle: 'irq', type: 'orthogonal', data: { signal: 'irq' } },
+    { id: 'e3', source: 'ctrl_1', sourceHandle: 'c0', target: 'hstx_0', targetHandle: 'vsync', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e4', source: 'ctrl_1', sourceHandle: 'c1', target: 'hstx_0', targetHandle: 'de', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e5', source: 'ctrl_1', sourceHandle: 'c2', target: 'dma_video', targetHandle: 'drq', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e6', source: 'dma_video', sourceHandle: 'tr_out', target: 'hstx_0', targetHandle: 'drq', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e7', source: 'hstx_0', sourceHandle: 'tmds_clk', target: 'pin_dvi_clk', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
+    { id: 'e8', source: 'hstx_0', sourceHandle: 'tmds_d0', target: 'pin_dvi_d0', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
+    { id: 'e9', source: 'hstx_0', sourceHandle: 'tmds_d1', target: 'pin_dvi_d1', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
+    { id: 'e10', source: 'hstx_0', sourceHandle: 'tmds_d2', target: 'pin_dvi_d2', targetHandle: 'in', type: 'orthogonal', data: { signal: 'hstx' } },
+    // ADC -> WS2812 NeoPixel pipeline
+    { id: 'e11', source: 'pin_adc0', sourceHandle: 'out', target: 'adc_0', targetHandle: 'ain', type: 'orthogonal', data: { signal: 'analog' } },
+    { id: 'e12', source: 'adc_0', sourceHandle: 'soc', target: 'pio_ws2812', targetHandle: 'pull', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e13', source: 'adc_0', sourceHandle: 'data', target: 'pio_ws2812', targetHandle: 'tx', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e14', source: 'pio_ws2812', sourceHandle: 'out', target: 'pin_ws2812', targetHandle: 'in', type: 'orthogonal', data: { signal: 'digital' } },
+    // Quadrature encoder -> Status_Reg -> XOR -> ISR pipeline
+    { id: 'e15', source: 'pin_enca', sourceHandle: 'out', target: 'pio_quaddec', targetHandle: 'quadA', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e16', source: 'pin_encb', sourceHandle: 'out', target: 'pio_quaddec', targetHandle: 'quadB', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e17', source: 'pio_quaddec', sourceHandle: 'count', target: 'status_1', targetHandle: 'enc', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e18', source: 'status_1', sourceHandle: 's0', target: 'xor_1', targetHandle: 'a', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e19', source: 'status_1', sourceHandle: 's1', target: 'xor_1', targetHandle: 'b', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'e20', source: 'xor_1', sourceHandle: 'out', target: 'isr_enc', targetHandle: 'irq', type: 'orthogonal', data: { signal: 'irq' } },
   ],
 };
 
@@ -400,15 +431,17 @@ const presetAnalogSensor: ProjectGraph = {
   id: 'analog_sensor_frontend',
   slug: 'analog_sensor_frontend',
   name: 'analog_sensor_frontend',
-  description: 'Analog temperature and potentiometer acquisition frontend with Vref, Opamp buffer, AMux, 12-bit SAR ADC, Comparator over-temp IRQ, DMA, and PWM fan control.',
+  description:
+    'Analog temperature and potentiometer acquisition frontend with Vref, Opamp buffer, NTC divider, AMux, 12-bit SAR ADC, Comparator over-temp IRQ, DMA, and PWM fan control (GP15 / PWM7B).',
   architecture: 'rp2350-arm-s',
   sysClockMhz: 48,
   updatedAt: NOW,
   nodes: [
+    // --- Top Row: Vref -> Opamp Buffer -> Comparator -> ISR ---
     {
       id: 'vref_1',
       type: 'psocNode',
-      position: { x: 96, y: 49 },
+      position: { x: 16, y: 60 },
       data: {
         instanceName: 'Vref',
         subtitle: '[1.024V]',
@@ -424,10 +457,10 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'opamp_1',
       type: 'psocNode',
-      position: { x: 256, y: 40 },
+      position: { x: 200, y: 48 },
       data: {
         instanceName: 'Opamp_1',
-        subtitle: 'Voltage Follower',
+        subtitle: 'Vref Buffer',
         catalogId: 'opamp',
         category: 'Analog & Digital Glue',
         shape: 'opamp',
@@ -441,26 +474,46 @@ const presetAnalogSensor: ProjectGraph = {
       },
     },
     {
-      id: 'clk_1',
+      id: 'comp_1',
       type: 'psocNode',
-      position: { x: 480, y: 16 },
+      position: { x: 608, y: 64 },
       data: {
-        instanceName: 'Clock_1',
-        subtitle: 'PLL_SYS',
-        catalogId: 'clock_pll_sys',
-        category: 'System & Clock',
-        shape: 'block',
-        headerTheme: 'blue',
-        symbolKind: 'wave',
-        inputs: [],
-        outputs: [{ id: 'clk_out', label: '48 MHz', side: 'right', signal: 'clock' }],
-        properties: { frequencyHz: 48000000, frequencyLabel: '48 MHz' },
+        instanceName: 'Comp_1',
+        subtitle: 'Thermal Limit',
+        catalogId: 'comparator',
+        category: 'Analog & Digital Glue',
+        shape: 'comparator',
+        headerTheme: 'amber',
+        inputs: [
+          { id: 'vp', label: '+', side: 'left', signal: 'analog' },
+          { id: 'vn', label: '-', side: 'left', signal: 'analog' },
+        ],
+        outputs: [{ id: 'out', label: 'out', side: 'right', signal: 'irq' }],
+        properties: { notes: 'Triggers ISR_OverTemp when V_mux exceeds buffered Vref' },
       },
     },
     {
+      id: 'isr_ot',
+      type: 'psocNode',
+      position: { x: 832, y: 94 },
+      data: {
+        instanceName: 'ISR_OverTemp',
+        subtitle: 'IRQ_COMP_0',
+        catalogId: 'isr_flag',
+        category: 'Analog & Digital Glue',
+        shape: 'isr',
+        headerTheme: 'rose',
+        inputs: [{ id: 'irq', label: '', side: 'left', signal: 'irq' }],
+        outputs: [],
+        properties: { interruptPriority: 0 },
+      },
+    },
+
+    // --- Middle Row: Analog Inputs + NTC Divider -> AMux -> ADC_SAR_1 ---
+    {
       id: 'pin_pot',
       type: 'psocNode',
-      position: { x: 16, y: 187 },
+      position: { x: 16, y: 204 },
       data: {
         instanceName: 'Pin_POT_IN [GP26]',
         subtitle: 'ADC0',
@@ -476,7 +529,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'pin_temp',
       type: 'psocNode',
-      position: { x: 16, y: 215 },
+      position: { x: 16, y: 317 },
       data: {
         instanceName: 'Pin_TEMP_IN [GP27]',
         subtitle: 'ADC1',
@@ -490,9 +543,41 @@ const presetAnalogSensor: ProjectGraph = {
       },
     },
     {
+      id: 'therm_1',
+      type: 'psocNode',
+      position: { x: 224, y: 304 },
+      data: {
+        instanceName: 'Thermistor_1',
+        subtitle: 'NTC 10K',
+        catalogId: 'thermistor',
+        category: 'Analog & Digital Glue',
+        shape: 'thermistor',
+        headerTheme: 'amber',
+        inputs: [{ id: 'top', label: '', side: 'left', signal: 'analog' }],
+        outputs: [{ id: 'bot', label: '', side: 'right', signal: 'analog' }],
+        properties: { resistanceOhms: '10kΩ NTC' },
+      },
+    },
+    {
+      id: 'res_1',
+      type: 'psocNode',
+      position: { x: 344, y: 304 },
+      data: {
+        instanceName: 'R_1',
+        subtitle: '10K',
+        catalogId: 'resistor',
+        category: 'Analog & Digital Glue',
+        shape: 'resistor',
+        headerTheme: 'amber',
+        inputs: [{ id: 'a', label: '', side: 'left', signal: 'analog' }],
+        outputs: [{ id: 'b', label: '', side: 'right', signal: 'analog' }],
+        properties: { resistanceOhms: '10K' },
+      },
+    },
+    {
       id: 'amux_1',
       type: 'psocNode',
-      position: { x: 256, y: 176 },
+      position: { x: 472, y: 196 },
       data: {
         instanceName: 'AMux_1',
         subtitle: '2:1 Analog Mux',
@@ -510,53 +595,38 @@ const presetAnalogSensor: ProjectGraph = {
       },
     },
     {
-      id: 'therm_1',
+      id: 'clk_1',
       type: 'psocNode',
-      position: { x: 64, y: 312 },
+      position: { x: 344, y: 424 },
       data: {
-        instanceName: 'Thermistor_1',
-        subtitle: 'NTC 10K',
-        catalogId: 'thermistor',
-        category: 'Analog & Digital Glue',
-        shape: 'thermistor',
-        headerTheme: 'amber',
-        inputs: [{ id: 'top', label: '', side: 'left', signal: 'analog' }],
-        outputs: [{ id: 'bot', label: '', side: 'right', signal: 'analog' }],
-        properties: { resistanceOhms: '10kΩ NTC' },
-      },
-    },
-    {
-      id: 'res_1',
-      type: 'psocNode',
-      position: { x: 64, y: 392 },
-      data: {
-        instanceName: 'R_1',
-        subtitle: '10K',
-        catalogId: 'resistor',
-        category: 'Analog & Digital Glue',
-        shape: 'resistor',
-        headerTheme: 'amber',
-        inputs: [{ id: 'a', label: '', side: 'left', signal: 'analog' }],
-        outputs: [{ id: 'b', label: '', side: 'right', signal: 'analog' }],
-        properties: { resistanceOhms: '10K' },
+        instanceName: 'Clock_1',
+        subtitle: 'PLL_USB / ADC',
+        catalogId: 'clock_pll_usb',
+        category: 'System & Clock',
+        shape: 'block',
+        headerTheme: 'blue',
+        symbolKind: 'wave',
+        inputs: [],
+        outputs: [{ id: 'clk_out', label: '48 MHz', side: 'right', signal: 'clock' }],
+        properties: { frequencyHz: 48000000, frequencyLabel: '48 MHz' },
       },
     },
     {
       id: 'adc_1',
       type: 'psocNode',
-      position: { x: 256, y: 312 },
+      position: { x: 608, y: 244 },
       data: {
         instanceName: 'ADC_SAR_1',
-        subtitle: '±ΔΣ 12-bit 500ksps',
+        subtitle: '12-bit 500 ksps',
         catalogId: 'adc_sar',
         category: 'Core Peripherals',
         shape: 'block',
         headerTheme: 'amber',
         symbolKind: 'adc',
         inputs: [
-          { id: 'vplus', label: 'vplus', side: 'left', signal: 'analog' },
-          { id: 'vmin', label: 'vmin', side: 'left', signal: 'analog' },
           { id: 'vref', label: 'vref', side: 'left', signal: 'analog' },
+          { id: 'vplus', label: 'vplus', side: 'left', signal: 'analog' },
+          { id: 'clk', label: 'clk', side: 'left', signal: 'clock' },
         ],
         outputs: [
           { id: 'soc', label: 'soc', side: 'right', signal: 'digital' },
@@ -566,45 +636,12 @@ const presetAnalogSensor: ProjectGraph = {
         properties: { gpio: 26, pin: 'GP26', resolutionBits: 12, sampleRateKsps: 500 },
       },
     },
-    {
-      id: 'comp_1',
-      type: 'psocNode',
-      position: { x: 528, y: 168 },
-      data: {
-        instanceName: 'Comp_1',
-        subtitle: 'Thermal Limit',
-        catalogId: 'comparator',
-        category: 'Analog & Digital Glue',
-        shape: 'comparator',
-        headerTheme: 'amber',
-        inputs: [
-          { id: 'vp', label: '+', side: 'left', signal: 'analog' },
-          { id: 'vn', label: '-', side: 'left', signal: 'analog' },
-        ],
-        outputs: [{ id: 'out', label: 'out', side: 'right', signal: 'irq' }],
-        properties: { notes: 'Triggers ISR_OverTemp when V_therm exceeds Vref' },
-      },
-    },
-    {
-      id: 'isr_ot',
-      type: 'psocNode',
-      position: { x: 704, y: 198 },
-      data: {
-        instanceName: 'ISR_OverTemp',
-        subtitle: 'IRQ_COMP_0',
-        catalogId: 'isr_flag',
-        category: 'Analog & Digital Glue',
-        shape: 'isr',
-        headerTheme: 'rose',
-        inputs: [{ id: 'irq', label: '', side: 'left', signal: 'irq' }],
-        outputs: [],
-        properties: { interruptPriority: 0 },
-      },
-    },
+
+    // --- Right Column: DMA + PWM Fan Output ---
     {
       id: 'dma_1',
       type: 'psocNode',
-      position: { x: 528, y: 312 },
+      position: { x: 832, y: 224 },
       data: {
         instanceName: 'DMA_1',
         subtitle: 'DMA_Ch_1',
@@ -627,10 +664,10 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'pwm_1',
       type: 'psocNode',
-      position: { x: 528, y: 464 },
+      position: { x: 832, y: 380 },
       data: {
         instanceName: 'PWM_1',
-        subtitle: 'PWM_Slice_1',
+        subtitle: 'PWM7B (Slice 7)',
         catalogId: 'pwm_slice',
         category: 'Core Peripherals',
         shape: 'block',
@@ -638,13 +675,13 @@ const presetAnalogSensor: ProjectGraph = {
         symbolKind: 'pwm',
         inputs: [{ id: 'duty', label: 'duty', side: 'left', signal: 'digital' }],
         outputs: [{ id: 'pwm_out', label: 'out', side: 'right', signal: 'digital' }],
-        properties: { pwmSlice: 1, gpio: 15, pin: 'GP15', dutyCycle: 65, frequencyLabel: '25 kHz' },
+        properties: { pwmSlice: 7, gpio: 15, pin: 'GP15', dutyCycle: 65, frequencyLabel: '25 kHz' },
       },
     },
     {
       id: 'pin_fan',
       type: 'psocNode',
-      position: { x: 752, y: 525 },
+      position: { x: 1048, y: 441 },
       data: {
         instanceName: 'Pin_FAN_PWM [GP15]',
         subtitle: 'PWM7B',
@@ -659,20 +696,26 @@ const presetAnalogSensor: ProjectGraph = {
     },
   ],
   edges: [
+    // Reference voltage -> Opamp buffer -> Comparator & ADC vref
     { id: 'a1', source: 'vref_1', sourceHandle: 'out', target: 'opamp_1', targetHandle: 'vp', type: 'orthogonal', data: { signal: 'analog' } },
     { id: 'a2', source: 'opamp_1', sourceHandle: 'out', target: 'comp_1', targetHandle: 'vp', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a3', source: 'pin_pot', sourceHandle: 'out', target: 'amux_1', targetHandle: 'in0', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a4', source: 'pin_temp', sourceHandle: 'out', target: 'amux_1', targetHandle: 'in1', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a5', source: 'amux_1', sourceHandle: 'out', target: 'adc_1', targetHandle: 'vplus', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a6', source: 'therm_1', sourceHandle: 'bot', target: 'adc_1', targetHandle: 'vref', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a7', source: 'res_1', sourceHandle: 'b', target: 'adc_1', targetHandle: 'vmin', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a8', source: 'amux_1', sourceHandle: 'out', target: 'comp_1', targetHandle: 'vn', type: 'orthogonal', data: { signal: 'analog' } },
-    { id: 'a9', source: 'comp_1', sourceHandle: 'out', target: 'isr_ot', targetHandle: 'irq', type: 'orthogonal', data: { signal: 'irq' } },
-    { id: 'a10', source: 'adc_1', sourceHandle: 'soc', target: 'dma_1', targetHandle: 'drq', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'a11', source: 'adc_1', sourceHandle: 'eoc', target: 'dma_1', targetHandle: 'tr_in', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'a12', source: 'adc_1', sourceHandle: 'data', target: 'pwm_1', targetHandle: 'duty', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'a13', source: 'pwm_1', sourceHandle: 'pwm_out', target: 'pin_fan', targetHandle: 'in', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'a14', source: 'clk_1', sourceHandle: 'clk_out', target: 'dma_1', targetHandle: 'tr_in', type: 'orthogonal', data: { signal: 'clock' } },
+    { id: 'a3', source: 'opamp_1', sourceHandle: 'out', target: 'adc_1', targetHandle: 'vref', type: 'orthogonal', data: { signal: 'analog' } },
+    // Sensor inputs & NTC divider -> AMux -> ADC & Comparator
+    { id: 'a4', source: 'pin_pot', sourceHandle: 'out', target: 'amux_1', targetHandle: 'in0', type: 'orthogonal', data: { signal: 'analog' } },
+    { id: 'a5', source: 'pin_temp', sourceHandle: 'out', target: 'therm_1', targetHandle: 'top', type: 'orthogonal', data: { signal: 'analog' } },
+    { id: 'a6', source: 'therm_1', sourceHandle: 'bot', target: 'res_1', targetHandle: 'a', type: 'orthogonal', data: { signal: 'analog' } },
+    { id: 'a7', source: 'res_1', sourceHandle: 'b', target: 'amux_1', targetHandle: 'in1', type: 'orthogonal', data: { signal: 'analog' } },
+    { id: 'a8', source: 'amux_1', sourceHandle: 'out', target: 'adc_1', targetHandle: 'vplus', type: 'orthogonal', data: { signal: 'analog' } },
+    { id: 'a9', source: 'amux_1', sourceHandle: 'out', target: 'comp_1', targetHandle: 'vn', type: 'orthogonal', data: { signal: 'analog' } },
+    // Clock -> ADC (48 MHz RP2350 ADC clock domain)
+    { id: 'a10', source: 'clk_1', sourceHandle: 'clk_out', target: 'adc_1', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
+    // Comparator over-temp IRQ
+    { id: 'a11', source: 'comp_1', sourceHandle: 'out', target: 'isr_ot', targetHandle: 'irq', type: 'orthogonal', data: { signal: 'irq' } },
+    // ADC -> DMA (paced transfer) & PWM fan duty
+    { id: 'a12', source: 'adc_1', sourceHandle: 'soc', target: 'dma_1', targetHandle: 'drq', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'a13', source: 'adc_1', sourceHandle: 'eoc', target: 'dma_1', targetHandle: 'tr_in', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'a14', source: 'adc_1', sourceHandle: 'data', target: 'pwm_1', targetHandle: 'duty', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'a15', source: 'pwm_1', sourceHandle: 'pwm_out', target: 'pin_fan', targetHandle: 'in', type: 'orthogonal', data: { signal: 'digital' } },
   ],
 };
 
@@ -680,15 +723,17 @@ const presetUsbHidAudio: ProjectGraph = {
   id: 'usb_hid_audio_capsense',
   slug: 'usb_hid_audio_capsense',
   name: 'usb_hid_audio_capsense',
-  description: 'Capacitive touch sensing routed through LUT, AND gate, and DFF into TinyUSB HID Gamepad/Keyboard with I2S stereo audio TX and DMA touch IRQ.',
+  description:
+    'Capacitive touch sensing routed through LUT, AND gate, and DFF into TinyUSB HID Gamepad/Keyboard, with DMA-fed I2S stereo audio TX (GP18/GP19) and completion IRQ.',
   architecture: 'rp2350-arm-s',
   sysClockMhz: 150,
   updatedAt: NOW,
   nodes: [
+    // --- Col 1: Touch Pins & USB 48 MHz Clock ---
     {
       id: 'pin_t0',
       type: 'psocNode',
-      position: { x: 16, y: 101 },
+      position: { x: 16, y: 98 },
       data: {
         instanceName: 'Pin_Touch0 [GP4]',
         subtitle: 'SNS0',
@@ -704,7 +749,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'pin_t1',
       type: 'psocNode',
-      position: { x: 16, y: 145 },
+      position: { x: 16, y: 158 },
       data: {
         instanceName: 'Pin_Touch1 [GP5]',
         subtitle: 'SNS1',
@@ -718,9 +763,28 @@ const presetUsbHidAudio: ProjectGraph = {
       },
     },
     {
+      id: 'clk_usb',
+      type: 'psocNode',
+      position: { x: 16, y: 420 },
+      data: {
+        instanceName: 'Clock_1',
+        subtitle: 'PLL_USB',
+        catalogId: 'clock_pll_usb',
+        category: 'System & Clock',
+        shape: 'block',
+        headerTheme: 'blue',
+        symbolKind: 'wave',
+        inputs: [],
+        outputs: [{ id: 'clk_out', label: '48 MHz', side: 'right', signal: 'clock' }],
+        properties: { frequencyHz: 48000000, frequencyLabel: '48 MHz' },
+      },
+    },
+
+    // --- Col 2: CapSense Scanner ---
+    {
       id: 'capsense_1',
       type: 'psocNode',
-      position: { x: 208, y: 48 },
+      position: { x: 208, y: 40 },
       data: {
         instanceName: 'CapSense_1',
         subtitle: 'CSD Touch Scan',
@@ -732,21 +796,22 @@ const presetUsbHidAudio: ProjectGraph = {
         inputs: [
           { id: 'sns0', label: 'sns0', side: 'left', signal: 'analog' },
           { id: 'sns1', label: 'sns1', side: 'left', signal: 'analog' },
-          { id: 'ref', label: 'ref', side: 'left', signal: 'analog' },
         ],
         outputs: [
-          { id: 'raw', label: 'raw_count', side: 'right', signal: 'digital' },
           { id: 'det0', label: 'touch_det0', side: 'right', signal: 'digital' },
           { id: 'det1', label: 'touch_det1', side: 'right', signal: 'digital' },
-          { id: 'irq', label: 'interrupt', side: 'right', signal: 'irq' },
+          { id: 'raw', label: 'raw_count', side: 'right', signal: 'digital' },
+          { id: 'irq', label: 'trigger', side: 'right', signal: 'digital' },
         ],
         properties: { notes: 'Dual-channel capacitive slider calibration' },
       },
     },
+
+    // --- Col 3: Glue Logic (LUT -> AND -> DFF) & Audio DMA ---
     {
       id: 'lut_1',
       type: 'psocNode',
-      position: { x: 208, y: 272 },
+      position: { x: 424, y: 208 },
       data: {
         instanceName: 'LUT_1',
         subtitle: 'Look-Up Table',
@@ -766,7 +831,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'and_1',
       type: 'psocNode',
-      position: { x: 432, y: 240 },
+      position: { x: 584, y: 212 },
       data: {
         instanceName: 'AND_1',
         subtitle: 'Gate',
@@ -785,7 +850,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'dff_1',
       type: 'psocNode',
-      position: { x: 432, y: 344 },
+      position: { x: 696, y: 196 },
       data: {
         instanceName: 'DFF_1',
         subtitle: 'Debounce FF',
@@ -802,26 +867,34 @@ const presetUsbHidAudio: ProjectGraph = {
       },
     },
     {
-      id: 'clk_usb',
+      id: 'dma_1',
       type: 'psocNode',
-      position: { x: 16, y: 400 },
+      position: { x: 424, y: 368 },
       data: {
-        instanceName: 'Clock_1',
-        subtitle: '48 MHz',
-        catalogId: 'clock_pll_usb',
-        category: 'System & Clock',
+        instanceName: 'DMA_1',
+        subtitle: 'GDMA Audio Feed',
+        catalogId: 'dma_channel',
+        category: 'Core Peripherals',
         shape: 'block',
-        headerTheme: 'blue',
-        symbolKind: 'wave',
-        inputs: [],
-        outputs: [{ id: 'clk_out', label: '48 MHz', side: 'right', signal: 'clock' }],
-        properties: { frequencyHz: 48000000, frequencyLabel: '48 MHz' },
+        headerTheme: 'green',
+        symbolKind: 'dma',
+        inputs: [
+          { id: 'drq', label: 'drq', side: 'left', signal: 'digital' },
+          { id: 'tr_in', label: 'tr_in', side: 'left', signal: 'digital' },
+        ],
+        outputs: [
+          { id: 'tr_out', label: 'tr_out', side: 'right', signal: 'digital' },
+          { id: 'nrq', label: 'nrq', side: 'right', signal: 'irq' },
+        ],
+        properties: { dmaChannel: 0 },
       },
     },
+
+    // --- Col 4: TinyUSB HID & I2S Stereo Audio TX ---
     {
       id: 'usb_hid',
       type: 'psocNode',
-      position: { x: 592, y: 80 },
+      position: { x: 824, y: 40 },
       data: {
         instanceName: 'TinyUSB_HID_1',
         subtitle: 'CDC / HID Keyboard',
@@ -845,7 +918,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'i2s_tx',
       type: 'psocNode',
-      position: { x: 592, y: 272 },
+      position: { x: 824, y: 316 },
       data: {
         instanceName: 'I2S_TX_1',
         subtitle: 'Stereo PIO Audio',
@@ -855,8 +928,8 @@ const presetUsbHidAudio: ProjectGraph = {
         headerTheme: 'blue',
         symbolKind: 'audio',
         inputs: [
-          { id: 'clk', label: 'clock', side: 'left', signal: 'clock' },
           { id: 'data', label: 'sdata', side: 'left', signal: 'digital' },
+          { id: 'clk', label: 'clock', side: 'left', signal: 'clock' },
         ],
         outputs: [
           { id: 'ws', label: 'ws', side: 'right', signal: 'digital' },
@@ -889,12 +962,14 @@ const presetUsbHidAudio: ProjectGraph = {
         },
       },
     },
+
+    // --- Col 5: Output Pins & DMA Audio Completion IRQ ---
     {
       id: 'pin_aud_l',
       type: 'psocNode',
-      position: { x: 832, y: 321 },
+      position: { x: 1064, y: 365 },
       data: {
-        instanceName: 'Pin_Audio_L [GP18]',
+        instanceName: 'Pin_I2S_WS [GP18]',
         subtitle: 'I2S_WS',
         catalogId: 'gpio_pin',
         category: 'Analog & Digital Glue',
@@ -908,9 +983,9 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'pin_aud_r',
       type: 'psocNode',
-      position: { x: 832, y: 357 },
+      position: { x: 1064, y: 401 },
       data: {
-        instanceName: 'Pin_Audio_R [GP19]',
+        instanceName: 'Pin_I2S_BCLK [GP19]',
         subtitle: 'I2S_BCLK',
         catalogId: 'gpio_pin',
         category: 'Analog & Digital Glue',
@@ -922,34 +997,11 @@ const presetUsbHidAudio: ProjectGraph = {
       },
     },
     {
-      id: 'dma_1',
-      type: 'psocNode',
-      position: { x: 592, y: 448 },
-      data: {
-        instanceName: 'DMA_1',
-        subtitle: 'GDMA Audio Feed',
-        catalogId: 'dma_channel',
-        category: 'Core Peripherals',
-        shape: 'block',
-        headerTheme: 'green',
-        symbolKind: 'dma',
-        inputs: [
-          { id: 'drq', label: 'drq', side: 'left', signal: 'digital' },
-          { id: 'tr_in', label: 'tr_in', side: 'left', signal: 'digital' },
-        ],
-        outputs: [
-          { id: 'nrq', label: 'nrq', side: 'right', signal: 'irq' },
-          { id: 'tr_out', label: 'tr_out', side: 'right', signal: 'digital' },
-        ],
-        properties: { dmaChannel: 0 },
-      },
-    },
-    {
       id: 'isr_touch',
       type: 'psocNode',
-      position: { x: 832, y: 497 },
+      position: { x: 824, y: 492 },
       data: {
-        instanceName: 'ISR_Touch_Trigger',
+        instanceName: 'ISR_DMA_Audio',
         subtitle: 'IRQ_DMA_0',
         catalogId: 'isr_flag',
         category: 'Analog & Digital Glue',
@@ -962,21 +1014,30 @@ const presetUsbHidAudio: ProjectGraph = {
     },
   ],
   edges: [
+    // Touch pads -> CapSense
     { id: 'u1', source: 'pin_t0', sourceHandle: 'out', target: 'capsense_1', targetHandle: 'sns0', type: 'orthogonal', data: { signal: 'analog' } },
     { id: 'u2', source: 'pin_t1', sourceHandle: 'out', target: 'capsense_1', targetHandle: 'sns1', type: 'orthogonal', data: { signal: 'analog' } },
+    // CapSense -> TinyUSB HID touch channels
     { id: 'u3', source: 'capsense_1', sourceHandle: 'det0', target: 'usb_hid', targetHandle: 'det0', type: 'orthogonal', data: { signal: 'digital' } },
     { id: 'u4', source: 'capsense_1', sourceHandle: 'det1', target: 'usb_hid', targetHandle: 'det1', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u5', source: 'capsense_1', sourceHandle: 'det0', target: 'and_1', targetHandle: 'a', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u6', source: 'lut_1', sourceHandle: 'out0', target: 'and_1', targetHandle: 'b', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u7', source: 'and_1', sourceHandle: 'out', target: 'dff_1', targetHandle: 'd', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u8', source: 'dff_1', sourceHandle: 'q', target: 'usb_hid', targetHandle: 'rep', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u9', source: 'dff_1', sourceHandle: 'q', target: 'i2s_tx', targetHandle: 'data', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u10', source: 'clk_usb', sourceHandle: 'clk_out', target: 'dff_1', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
-    { id: 'u11', source: 'clk_usb', sourceHandle: 'clk_out', target: 'i2s_tx', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
-    { id: 'u12', source: 'i2s_tx', sourceHandle: 'ws', target: 'pin_aud_l', targetHandle: 'in', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u13', source: 'i2s_tx', sourceHandle: 'bclk', target: 'pin_aud_r', targetHandle: 'in', type: 'orthogonal', data: { signal: 'clock' } },
+    // CapSense -> LUT -> AND -> Debounce DFF -> HID key report
+    { id: 'u5', source: 'capsense_1', sourceHandle: 'det0', target: 'lut_1', targetHandle: 'in0', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u6', source: 'capsense_1', sourceHandle: 'det1', target: 'lut_1', targetHandle: 'in1', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u7', source: 'capsense_1', sourceHandle: 'raw', target: 'lut_1', targetHandle: 'in2', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u8', source: 'capsense_1', sourceHandle: 'det0', target: 'and_1', targetHandle: 'a', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u9', source: 'lut_1', sourceHandle: 'out0', target: 'and_1', targetHandle: 'b', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u10', source: 'and_1', sourceHandle: 'out', target: 'dff_1', targetHandle: 'd', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u11', source: 'dff_1', sourceHandle: 'q', target: 'usb_hid', targetHandle: 'rep', type: 'orthogonal', data: { signal: 'digital' } },
+    // 48 MHz PLL_USB clock -> DFF debounce & I2S TX
+    { id: 'u12', source: 'clk_usb', sourceHandle: 'clk_out', target: 'dff_1', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
+    { id: 'u13', source: 'clk_usb', sourceHandle: 'clk_out', target: 'i2s_tx', targetHandle: 'clk', type: 'orthogonal', data: { signal: 'clock' } },
+    // CapSense trigger -> DMA Audio Feed -> I2S TX & DMA Completion IRQ
     { id: 'u14', source: 'capsense_1', sourceHandle: 'irq', target: 'dma_1', targetHandle: 'drq', type: 'orthogonal', data: { signal: 'digital' } },
-    { id: 'u15', source: 'dma_1', sourceHandle: 'nrq', target: 'isr_touch', targetHandle: 'irq', type: 'orthogonal', data: { signal: 'irq' } },
+    { id: 'u15', source: 'dma_1', sourceHandle: 'tr_out', target: 'i2s_tx', targetHandle: 'data', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u16', source: 'dma_1', sourceHandle: 'nrq', target: 'isr_touch', targetHandle: 'irq', type: 'orthogonal', data: { signal: 'irq' } },
+    // I2S stereo outputs -> GP18 / GP19
+    { id: 'u17', source: 'i2s_tx', sourceHandle: 'ws', target: 'pin_aud_l', targetHandle: 'in', type: 'orthogonal', data: { signal: 'digital' } },
+    { id: 'u18', source: 'i2s_tx', sourceHandle: 'bclk', target: 'pin_aud_r', targetHandle: 'in', type: 'orthogonal', data: { signal: 'clock' } },
   ],
 };
 

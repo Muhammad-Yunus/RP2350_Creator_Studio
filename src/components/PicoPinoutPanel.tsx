@@ -58,7 +58,7 @@ const RIGHT_PINS: PinLabelDef[] = [
   { label: 'GP16', gpio: 16, kind: 'gpio', baseBg: '#10B981', baseText: '#FFFFFF' },
 ];
 
-// Exact vertical center percentages of the 20 castellated pads inside SC21034-500_746e78b2.jpg
+// Exact vertical center percentages of the 20 castellated pads inside pico2-board.jpg
 const FIRST_PIN_PCT = 6.9;
 const LAST_PIN_PCT = 95.1;
 const PIN_STEP_PCT = (LAST_PIN_PCT - FIRST_PIN_PCT) / 19;
@@ -172,7 +172,7 @@ export function PicoPinoutPanel() {
             {/* Official Pico 2 top-down PCB photo */}
             <div className="relative h-[420px] flex items-center justify-center shrink-0">
               <img
-                src="/assets/aistudio/SC21034-500_746e78b2.jpg"
+                src="/assets/pico2-board.jpg"
                 alt="Raspberry Pi Pico 2 (RP2350A) top-down board view"
                 referrerPolicy="no-referrer"
                 className="h-[420px] w-auto object-contain select-none pointer-events-none mix-blend-multiply"
