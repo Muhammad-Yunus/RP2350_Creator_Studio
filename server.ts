@@ -1,0 +1,970 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
+import { eq, desc } from 'drizzle-orm';
+import { z } from 'zod';
+import { db, initDatabase } from './server/db/index.ts';
+import { buildHistory, pinRules, presets, projects } from './server/db/schema.ts';
+import { createZipBuffer } from './server/zip.ts';
+import { BUILTIN_PRESETS } from './shared/presets.ts';
+import { generateProjectFiles } from './shared/codegen.ts';
+import { validateAndAssemblePio } from './shared/pioAssembler.ts';
+import type { DiskFileInfo, ProjectGraph, ToolchainStatus } from './shared/types.ts';
+
+const execFileAsync = promisify(execFile);
+
+const PORT = Number(process.env.PORT || 3000);
+const PROJECTS_ROOT = path.resolve(process.cwd(), 'projects');
+
+if (!fs.existsSync(PROJECTS_ROOT)) {
+  fs.mkdirSync(PROJECTS_ROOT, { recursive: true });
+}
+
+const SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const activeBuilds = new Set<string>();
+
+function serverLog(level: 'INFO' | 'WARN' | 'ERROR', scope: string, message: string, meta?: Record<string, unknown>): void {
+  const payload = {
+    ts: new Date().toISOString(),
+    level,
+    scope,
+    message,
+    ...(meta || {}),
+  };
+  const line = JSON.stringify(payload);
+  if (level === 'ERROR') console.error(line);
+  else if (level === 'WARN') console.warn(line);
+  else console.log(line);
+}
+
+function resolveProjectDir(slug: string): string | null {
+  if (!SLUG_REGEX.test(slug)) return null;
+  const resolved = path.resolve(PROJECTS_ROOT, slug);
+  if (!resolved.startsWith(PROJECTS_ROOT + path.sep)) return null;
+  return resolved;
+}
+
+function sanitizeFilename(name: string): string {
+  const base = path.basename(name);
+  return base.replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
+function listDiskFiles(projectDir: string): DiskFileInfo[] {
+  const results: DiskFileInfo[] = [];
+  const walk = (current: string) => {
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const ent of entries) {
+      if (ent.name === 'build') continue;
+      const full = path.join(current, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else if (ent.isFile()) {
+        const stat = fs.statSync(full);
+        const content = fs.readFileSync(full);
+        const sha256 = crypto.createHash('sha256').update(content).digest('hex').slice(0, 12);
+        results.push({
+          path: path.relative(projectDir, full).replace(/\\/g, '/'),
+          sizeBytes: stat.size,
+          sha256,
+          modifiedAt: stat.mtime.toISOString(),
+        });
+      }
+    }
+  };
+  if (fs.existsSync(projectDir)) walk(projectDir);
+  return results.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function writeProjectToDisk(graph: ProjectGraph): { dir: string; filesWritten: string[] } {
+  const dir = resolveProjectDir(graph.slug);
+  if (!dir) {
+    throw new Error(`Invalid project slug "${graph.slug}"`);
+  }
+  const srcDir = path.join(dir, 'src');
+  const genDir = path.join(srcDir, 'generated');
+  const pioDir = path.join(dir, 'pio');
+  const buildDir = path.join(dir, 'build');
+
+  fs.mkdirSync(genDir, { recursive: true });
+  fs.mkdirSync(pioDir, { recursive: true });
+  fs.mkdirSync(buildDir, { recursive: true });
+
+  const generated = generateProjectFiles(graph);
+
+  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(graph, null, 2), 'utf8');
+  fs.writeFileSync(path.join(dir, 'CMakeLists.txt'), generated.cmakeLists, 'utf8');
+  fs.writeFileSync(path.join(srcDir, 'main.c'), generated.mainC, 'utf8');
+  fs.writeFileSync(path.join(srcDir, 'schematic_init.h'), generated.schematicInitH, 'utf8');
+  fs.writeFileSync(path.join(genDir, 'peripherals.c'), generated.peripheralsC, 'utf8');
+
+  const filesWritten = [
+    'project.json',
+    'CMakeLists.txt',
+    'src/main.c',
+    'src/schematic_init.h',
+    'src/generated/peripherals.c',
+  ];
+
+  // Remove obsolete .pio files strictly inside pioDir
+  const existingPio = fs.readdirSync(pioDir).filter((f) => f.endsWith('.pio'));
+  const wantedPio = new Set(generated.pioFiles.map((f) => sanitizeFilename(f.filename)));
+  for (const oldFile of existingPio) {
+    if (!wantedPio.has(oldFile)) {
+      const target = path.resolve(pioDir, oldFile);
+      if (target.startsWith(pioDir + path.sep)) {
+        fs.unlinkSync(target);
+      }
+    }
+  }
+
+  for (const pf of generated.pioFiles) {
+    const safeName = sanitizeFilename(pf.filename);
+    const target = path.resolve(pioDir, safeName);
+    if (target.startsWith(pioDir + path.sep)) {
+      fs.writeFileSync(target, pf.content, 'utf8');
+      filesWritten.push(`pio/${safeName}`);
+    }
+  }
+
+  return { dir, filesWritten };
+}
+
+async function seedDatabaseAndFolders(): Promise<void> {
+  initDatabase();
+  const now = new Date().toISOString();
+
+  for (const preset of BUILTIN_PRESETS) {
+    // Always keep built-in preset definitions synced to latest validated PIO templates
+    const existing = db.select().from(presets).where(eq(presets.id, preset.id)).get();
+    if (!existing) {
+      db.insert(presets).values({
+        id: preset.id,
+        slug: preset.slug,
+        name: preset.name,
+        description: preset.description,
+        category: preset.category,
+        architecture: preset.architecture,
+        graphJson: JSON.stringify(preset.graph),
+        updatedAt: now,
+      }).run();
+    } else {
+      db.update(presets)
+        .set({
+          description: preset.description,
+          graphJson: JSON.stringify(preset.graph),
+          updatedAt: now,
+        })
+        .where(eq(presets.id, preset.id))
+        .run();
+    }
+
+    const existingProj = db.select().from(projects).where(eq(projects.slug, preset.slug)).get();
+    if (!existingProj) {
+      writeProjectToDisk(preset.graph);
+      db.insert(projects).values({
+        slug: preset.slug,
+        name: preset.name,
+        description: preset.description,
+        architecture: preset.architecture,
+        sysClockMhz: preset.graph.sysClockMhz,
+        presetId: preset.id,
+        nodeCount: preset.graph.nodes.length,
+        edgeCount: preset.graph.edges.length,
+        lastBuildStatus: 'never',
+        createdAt: now,
+        updatedAt: now,
+      }).run();
+      serverLog('INFO', 'seed', `Seeded project ./projects/${preset.slug}/`);
+    }
+  }
+}
+
+async function probeBinary(cmd: string, versionArg = '--version'): Promise<{ installed: boolean; version: string | null; path: string | null }> {
+  const isWin = process.platform === 'win32';
+  const locator = isWin ? 'where' : 'which';
+  try {
+    const { stdout: whichOut } = await execFileAsync(locator, [cmd], { timeout: 2500 });
+    const binPath = whichOut.trim().split(/\r?\n/)[0]?.trim() || null;
+    if (!binPath) return { installed: false, version: null, path: null };
+    try {
+      const { stdout: verOut, stderr: verErr } = await execFileAsync(cmd, [versionArg], { timeout: 2500 });
+      const firstLine = (verOut || verErr || '').trim().split(/\r?\n/)[0]?.trim() || null;
+      return { installed: true, version: firstLine, path: binPath };
+    } catch {
+      return { installed: true, version: null, path: binPath };
+    }
+  } catch {
+    return { installed: false, version: null, path: null };
+  }
+}
+
+async function detectToolchain(): Promise<ToolchainStatus & { writableProjects: boolean; sdkVersion: string | null }> {
+  const [cmake, ninja, make, armGcc, riscvGcc, picotool] = await Promise.all([
+    probeBinary('cmake', '--version'),
+    probeBinary('ninja', '--version'),
+    probeBinary('make', '--version'),
+    probeBinary('arm-none-eabi-gcc', '--version'),
+    probeBinary('riscv32-unknown-elf-gcc', '--version'),
+    probeBinary('picotool', 'version'),
+  ]);
+  const picoSdkPath = process.env.PICO_SDK_PATH || null;
+  const picoSdkExists = Boolean(picoSdkPath && fs.existsSync(picoSdkPath));
+  let sdkVersion: string | null = null;
+  if (picoSdkExists && picoSdkPath) {
+    const verFile = path.join(picoSdkPath, 'pico_sdk_version.cmake');
+    if (fs.existsSync(verFile)) {
+      const text = fs.readFileSync(verFile, 'utf8');
+      const m = text.match(/PICO_SDK_VERSION_STRING\s+"([^"]+)"/);
+      if (m) sdkVersion = m[1];
+    }
+  }
+  let writableProjects = false;
+  try {
+    fs.accessSync(PROJECTS_ROOT, fs.constants.W_OK);
+    writableProjects = true;
+  } catch {
+    writableProjects = false;
+  }
+
+  const hasCompiler = armGcc.installed || riscvGcc.installed;
+  const hasGenerator = ninja.installed || make.installed;
+  return {
+    cmake,
+    ninja,
+    make,
+    armGcc,
+    riscvGcc,
+    picotool,
+    picoSdkPath,
+    picoSdkExists,
+    sdkVersion,
+    writableProjects,
+    canRealBuild: cmake.installed && hasGenerator && hasCompiler && picoSdkExists,
+  };
+}
+
+const createProjectSchema = z.object({
+  slug: z.string().regex(SLUG_REGEX, 'Slug must be lowercase letters, numbers, underscores, or hyphens'),
+  name: z.string().min(1).max(80),
+  description: z.string().max(400).optional(),
+  architecture: z.enum(['rp2350-arm-s', 'rp2350-riscv']).optional(),
+  presetId: z.string().optional(),
+});
+
+const saveProjectSchema = z.object({
+  name: z.string().min(1).max(80),
+  description: z.string().max(600).default(''),
+  architecture: z.enum(['rp2350-arm-s', 'rp2350-riscv']),
+  sysClockMhz: z.number().int().min(12).max(200),
+  enableUsbStdio: z.boolean().optional(),
+  enableUartStdio: z.boolean().optional(),
+  nodes: z.array(z.any()),
+  edges: z.array(z.any()),
+});
+
+const buildRequestSchema = z.object({
+  architecture: z.enum(['rp2350-arm-s', 'rp2350-riscv']).optional(),
+});
+
+process.on('unhandledRejection', (reason) => {
+  serverLog('ERROR', 'process', 'Unhandled promise rejection', { error: String(reason) });
+});
+
+process.on('uncaughtException', (err) => {
+  serverLog('ERROR', 'process', 'Uncaught exception', { error: err.message, stack: err.stack });
+});
+
+async function startServer(): Promise<void> {
+  await seedDatabaseAndFolders();
+
+  const app = express();
+  app.use(express.json({ limit: '4mb' }));
+
+  // Structured API request logging & correlation ID
+  app.use((req, res, next) => {
+    const reqId = crypto.randomBytes(6).toString('hex');
+    res.setHeader('X-Request-Id', reqId);
+    const start = Date.now();
+    res.on('finish', () => {
+      if (req.path.startsWith('/api/')) {
+        const ms = Date.now() - start;
+        const level = res.statusCode >= 500 ? 'ERROR' : res.statusCode >= 400 ? 'WARN' : 'INFO';
+        serverLog(level, 'http', `${req.method} ${req.path}`, { reqId, status: res.statusCode, ms });
+      }
+    });
+    next();
+  });
+
+  // Toolchain pre-check
+  app.get('/api/system/toolchain', async (_req, res, next) => {
+    try {
+      res.json(await detectToolchain());
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Probe connected RP2350 devices via picotool
+  app.get('/api/system/devices', async (_req, res) => {
+    const tc = await detectToolchain();
+    if (!tc.picotool.installed) {
+      res.json({ picotoolInstalled: false, devices: [], note: 'picotool is not installed on this host.' });
+      return;
+    }
+    try {
+      const { stdout } = await execFileAsync('picotool', ['info', '-a'], { timeout: 5000 });
+      res.json({ picotoolInstalled: true, rawOutput: stdout.trim(), devices: stdout.includes('RP2350') ? ['RP2350'] : [] });
+    } catch (err) {
+      res.json({ picotoolInstalled: true, devices: [], note: err instanceof Error ? err.message : 'No BOOTSEL device detected.' });
+    }
+  });
+
+  // Pin conflict rules catalog
+  app.get('/api/pin-rules', (_req, res) => {
+    const rows = db.select().from(pinRules).all();
+    res.json({ rules: rows });
+  });
+
+  // Presets
+  app.get('/api/presets', (_req, res) => {
+    const rows = db.select().from(presets).all();
+    res.json({
+      presets: rows.map((r) => ({
+        id: r.id,
+        slug: r.slug,
+        name: r.name,
+        description: r.description,
+        category: r.category,
+        architecture: r.architecture,
+        graph: JSON.parse(r.graphJson),
+      })),
+    });
+  });
+
+  // List projects
+  app.get('/api/projects', (_req, res) => {
+    const rows = db.select().from(projects).orderBy(desc(projects.updatedAt)).all();
+    res.json({ projects: rows });
+  });
+
+  // Create project
+  app.post('/api/projects', (req, res) => {
+    const parsed = createProjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project payload' });
+      return;
+    }
+    const { slug, name, description, architecture, presetId } = parsed.data;
+    const existing = db.select().from(projects).where(eq(projects.slug, slug)).get();
+    if (existing) {
+      res.status(409).json({ error: `Project "${slug}" already exists.` });
+      return;
+    }
+
+    const preset = presetId
+      ? BUILTIN_PRESETS.find((p) => p.id === presetId)
+      : undefined;
+
+    const now = new Date().toISOString();
+    const graph: ProjectGraph = {
+      id: slug,
+      slug,
+      name,
+      description: description || preset?.description || 'Custom RP2350 schematic project',
+      architecture: architecture || preset?.architecture || 'rp2350-arm-s',
+      sysClockMhz: preset?.graph.sysClockMhz || 150,
+      nodes: preset ? structuredClone(preset.graph.nodes) : [],
+      edges: preset ? structuredClone(preset.graph.edges) : [],
+      updatedAt: now,
+    };
+
+    try {
+      const { filesWritten } = writeProjectToDisk(graph);
+      db.insert(projects).values({
+        slug,
+        name,
+        description: graph.description,
+        architecture: graph.architecture,
+        sysClockMhz: graph.sysClockMhz,
+        presetId: preset?.id || null,
+        nodeCount: graph.nodes.length,
+        edgeCount: graph.edges.length,
+        lastBuildStatus: 'never',
+        createdAt: now,
+        updatedAt: now,
+      }).run();
+
+      res.status(201).json({ slug, graph, filesWritten, files: generateProjectFiles(graph) });
+    } catch (err) {
+      serverLog('ERROR', 'projects', 'Create failed', { slug, error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create project' });
+    }
+  });
+
+  // Load project + generated files + real disk manifest
+  app.get('/api/projects/:slug', (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    const projectJsonPath = path.join(dir, 'project.json');
+    if (!fs.existsSync(projectJsonPath)) {
+      res.status(404).json({ error: `Project "${slug}" not found on disk.` });
+      return;
+    }
+    try {
+      const graph = JSON.parse(fs.readFileSync(projectJsonPath, 'utf8')) as ProjectGraph;
+      const files = generateProjectFiles(graph);
+      const record = db.select().from(projects).where(eq(projects.slug, slug)).get();
+      const buildDir = path.join(dir, 'build');
+      const hasUf2 = fs.existsSync(buildDir) && fs.readdirSync(buildDir).some((f) => f.endsWith('.uf2'));
+      res.json({
+        project: record || null,
+        graph,
+        files,
+        diskFiles: listDiskFiles(dir),
+        hasUf2,
+        folderPath: `./projects/${slug}/`,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to read project' });
+    }
+  });
+
+  // Real disk file manifest (with byte size & SHA-256)
+  app.get('/api/projects/:slug/files', (req, res) => {
+    const dir = resolveProjectDir(req.params.slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    if (!fs.existsSync(dir)) {
+      res.status(404).json({ error: 'Project directory not found' });
+      return;
+    }
+    res.json({ files: listDiskFiles(dir) });
+  });
+
+  // Build history
+  app.get('/api/projects/:slug/builds', (req, res) => {
+    const slug = req.params.slug;
+    if (!resolveProjectDir(slug)) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    const rows = db
+      .select()
+      .from(buildHistory)
+      .where(eq(buildHistory.projectSlug, slug))
+      .orderBy(desc(buildHistory.id))
+      .limit(20)
+      .all();
+    res.json({ builds: rows });
+  });
+
+  // Delete project (SQLite + bounded filesystem directory)
+  app.delete('/api/projects/:slug', (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    if (activeBuilds.has(slug)) {
+      res.status(409).json({ error: 'Cannot delete project while build is in progress.' });
+      return;
+    }
+    const allProjects = db.select().from(projects).all();
+    if (allProjects.length <= 1) {
+      res.status(400).json({ error: 'Cannot delete the last remaining project in workspace.' });
+      return;
+    }
+    try {
+      db.delete(buildHistory).where(eq(buildHistory.projectSlug, slug)).run();
+      db.delete(projects).where(eq(projects.slug, slug)).run();
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      serverLog('INFO', 'projects', `Deleted project ${slug}`);
+      res.json({ deleted: true, slug });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete project' });
+    }
+  });
+
+  // Save project graph & write generated Pico SDK files to disk
+  app.put('/api/projects/:slug/save', (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    const parsed = saveProjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid schematic graph payload' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const graph: ProjectGraph = {
+      id: slug,
+      slug,
+      name: parsed.data.name,
+      description: parsed.data.description,
+      architecture: parsed.data.architecture,
+      sysClockMhz: parsed.data.sysClockMhz,
+      enableUsbStdio: parsed.data.enableUsbStdio,
+      enableUartStdio: parsed.data.enableUartStdio,
+      nodes: parsed.data.nodes,
+      edges: parsed.data.edges,
+      updatedAt: now,
+    };
+
+    try {
+      const { filesWritten } = writeProjectToDisk(graph);
+      const existing = db.select().from(projects).where(eq(projects.slug, slug)).get();
+      if (existing) {
+        db.update(projects)
+          .set({
+            name: graph.name,
+            description: graph.description,
+            architecture: graph.architecture,
+            sysClockMhz: graph.sysClockMhz,
+            nodeCount: graph.nodes.length,
+            edgeCount: graph.edges.length,
+            updatedAt: now,
+          })
+          .where(eq(projects.slug, slug))
+          .run();
+      } else {
+        db.insert(projects).values({
+          slug,
+          name: graph.name,
+          description: graph.description,
+          architecture: graph.architecture,
+          sysClockMhz: graph.sysClockMhz,
+          nodeCount: graph.nodes.length,
+          edgeCount: graph.edges.length,
+          lastBuildStatus: 'never',
+          createdAt: now,
+          updatedAt: now,
+        }).run();
+      }
+
+      const files = generateProjectFiles(graph);
+      res.json({
+        saved: true,
+        updatedAt: now,
+        folderPath: `./projects/${slug}/`,
+        filesWritten,
+        diskFiles: listDiskFiles(dir),
+        files,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to save project files' });
+    }
+  });
+
+  // Real Pico SDK 2.x build endpoint with PIO pre-assembly validation, build lock, SSE streaming, and disconnect cleanup
+  app.post('/api/projects/:slug/build', async (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    if (activeBuilds.has(slug)) {
+      res.status(409).json({ error: `A build is already running for "${slug}".` });
+      return;
+    }
+
+    const bodyCheck = buildRequestSchema.safeParse(req.body || {});
+    const requestedArch = bodyCheck.success ? bodyCheck.data.architecture : undefined;
+    const projectJsonPath = path.join(dir, 'project.json');
+    if (!fs.existsSync(projectJsonPath)) {
+      res.status(404).json({ error: `Project "${slug}" does not exist.` });
+      return;
+    }
+
+    activeBuilds.add(slug);
+    let currentChild: ChildProcess | null = null;
+    let clientClosed = false;
+
+    const startTime = Date.now();
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    req.on('close', () => {
+      clientClosed = true;
+      if (currentChild && !currentChild.killed) {
+        serverLog('WARN', 'build', `Client disconnected; terminating child build process for ${slug}`);
+        currentChild.kill('SIGTERM');
+      }
+    });
+
+    const sendEvent = (type: string, message: string, extra?: Record<string, unknown>) => {
+      if (!clientClosed && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ type, message, ts: new Date().toISOString(), ...extra })}\n\n`);
+      }
+    };
+
+    const logs: string[] = [];
+    const log = (type: string, message: string) => {
+      logs.push(message);
+      sendEvent(type, message);
+    };
+
+    try {
+      const graph = JSON.parse(fs.readFileSync(projectJsonPath, 'utf8')) as ProjectGraph;
+      if (requestedArch) graph.architecture = requestedArch;
+
+      const { filesWritten } = writeProjectToDisk(graph);
+      const generated = generateProjectFiles(graph);
+
+      log('info', `[studio] Wrote ${filesWritten.length} source files to ./projects/${slug}/`);
+      log('info', `[studio] Target: PICO_BOARD=pico2 PICO_PLATFORM=${graph.architecture} (${graph.sysClockMhz} MHz)`);
+
+      // Real pre-build PIO assembly check
+      let pioErrorCount = 0;
+      for (const pf of generated.pioFiles) {
+        const asm = validateAndAssemblePio(pf.content);
+        if (!asm.valid) {
+          pioErrorCount += asm.errors.length;
+          for (const err of asm.errors) {
+            log('error', `[pio-asm] pio/${pf.filename}:${err.line} — ${err.message}`);
+          }
+        } else {
+          log('info', `[pio-asm] pio/${pf.filename} OK (${asm.instructionCount}/32 instructions, side_set=${asm.sideSetBits}b, max_delay=${asm.maxDelay})`);
+        }
+      }
+
+      if (pioErrorCount > 0) {
+        const durationMs = Date.now() - startTime;
+        const now = new Date().toISOString();
+        db.update(projects).set({ lastBuildStatus: 'failed', lastBuildAt: now }).where(eq(projects.slug, slug)).run();
+        db.insert(buildHistory).values({
+          projectSlug: slug,
+          platform: graph.architecture,
+          status: 'failed',
+          durationMs,
+          uf2Bytes: 0,
+          logExcerpt: logs.slice(-10).join('\n'),
+          createdAt: now,
+        }).run();
+        sendEvent('done', `Build aborted: ${pioErrorCount} PIO assembly error(s). Fix them in Visual PIO Studio.`, {
+          status: 'failed',
+          durationMs,
+          uf2Available: false,
+        });
+        res.end();
+        return;
+      }
+
+      const toolchain = await detectToolchain();
+      const buildDir = path.join(dir, 'build');
+      fs.mkdirSync(buildDir, { recursive: true });
+
+      if (!toolchain.canRealBuild) {
+        const missing: string[] = [];
+        if (!toolchain.cmake.installed) missing.push('cmake');
+        if (!toolchain.ninja.installed && !toolchain.make.installed) missing.push('ninja/make');
+        if (graph.architecture === 'rp2350-riscv' && !toolchain.riscvGcc.installed) missing.push('riscv32-unknown-elf-gcc');
+        else if (!toolchain.armGcc.installed) missing.push('arm-none-eabi-gcc');
+        if (!toolchain.picoSdkExists) missing.push('PICO_SDK_PATH');
+
+        log('error', `[toolchain] Cannot compile .uf2 on this host — missing: ${missing.join(', ')}`);
+        log('info', `[export] Use "Export ZIP" to download the validated Pico SDK 2.x project and compile locally:`);
+        log('info', `         PICO_SDK_PATH=/path/to/pico-sdk cmake -B build -DPICO_PLATFORM=${graph.architecture} && cmake --build build`);
+
+        const durationMs = Date.now() - startTime;
+        const now = new Date().toISOString();
+        db.update(projects)
+          .set({ lastBuildStatus: 'missing_toolchain', lastBuildAt: now, updatedAt: now })
+          .where(eq(projects.slug, slug))
+          .run();
+        db.insert(buildHistory).values({
+          projectSlug: slug,
+          platform: graph.architecture,
+          status: 'missing_toolchain',
+          durationMs,
+          uf2Bytes: 0,
+          logExcerpt: logs.slice(-10).join('\n'),
+          createdAt: now,
+        }).run();
+
+        sendEvent('done', `PIO validation passed; native compilation blocked (missing: ${missing.join(', ')}).`, {
+          status: 'missing_toolchain',
+          missingTools: missing,
+          durationMs,
+          uf2Available: false,
+        });
+        res.end();
+        return;
+      }
+
+      const generator = toolchain.ninja.installed ? 'Ninja' : 'Unix Makefiles';
+      log('info', `[cmake] Configuring with "${generator}"...`);
+
+      const runStep = (cmd: string, args: string[], cwd: string) =>
+        new Promise<number>((resolve) => {
+          const child = spawn(cmd, args, { cwd, env: { ...process.env }, shell: false });
+          currentChild = child;
+          child.stdout?.on('data', (chunk: Buffer) => {
+            chunk.toString().split(/\r?\n/).filter(Boolean).forEach((l) => log('stdout', l));
+          });
+          child.stderr?.on('data', (chunk: Buffer) => {
+            chunk.toString().split(/\r?\n/).filter(Boolean).forEach((l) => log('stderr', l));
+          });
+          child.on('close', (code) => {
+            currentChild = null;
+            resolve(code ?? 1);
+          });
+          child.on('error', (err) => {
+            currentChild = null;
+            log('error', err.message);
+            resolve(1);
+          });
+        });
+
+      const cfgCode = await runStep(
+        'cmake',
+        ['-B', buildDir, '-S', dir, '-G', generator, `-DPICO_PLATFORM=${graph.architecture}`, '-DPICO_BOARD=pico2'],
+        dir
+      );
+      if (cfgCode !== 0) {
+        const durationMs = Date.now() - startTime;
+        const now = new Date().toISOString();
+        db.update(projects).set({ lastBuildStatus: 'failed', lastBuildAt: now }).where(eq(projects.slug, slug)).run();
+        db.insert(buildHistory).values({
+          projectSlug: slug,
+          platform: graph.architecture,
+          status: 'failed',
+          durationMs,
+          uf2Bytes: 0,
+          logExcerpt: logs.slice(-10).join('\n'),
+          createdAt: now,
+        }).run();
+        sendEvent('done', `CMake configuration failed (exit ${cfgCode}).`, { status: 'failed', durationMs, uf2Available: false });
+        res.end();
+        return;
+      }
+
+      log('info', `[build] Compiling RP2350 firmware...`);
+      const buildCode = await runStep('cmake', ['--build', buildDir], dir);
+      const durationMs = Date.now() - startTime;
+      const now = new Date().toISOString();
+
+      const uf2Files = fs.existsSync(buildDir) ? fs.readdirSync(buildDir).filter((f) => f.endsWith('.uf2')) : [];
+      const uf2File = uf2Files[0] ? path.join(buildDir, uf2Files[0]) : null;
+      const uf2Bytes = uf2File && fs.existsSync(uf2File) ? fs.statSync(uf2File).size : 0;
+
+      if (buildCode === 0 && uf2File && uf2Bytes > 0) {
+        log('info', `[ok] Built ${uf2Files[0]} (${uf2Bytes} bytes)`);
+        db.update(projects)
+          .set({ lastBuildStatus: 'success', lastBuildAt: now, uf2Path: `/api/projects/${slug}/firmware.uf2` })
+          .where(eq(projects.slug, slug))
+          .run();
+        db.insert(buildHistory).values({
+          projectSlug: slug,
+          platform: graph.architecture,
+          status: 'success',
+          durationMs,
+          uf2Bytes,
+          logExcerpt: logs.slice(-10).join('\n'),
+          createdAt: now,
+        }).run();
+        sendEvent('done', `Build succeeded in ${durationMs}ms (${uf2Bytes} bytes).`, {
+          status: 'success',
+          durationMs,
+          uf2Available: true,
+          uf2Bytes,
+          uf2Url: `/api/projects/${slug}/firmware.uf2`,
+        });
+      } else {
+        db.update(projects).set({ lastBuildStatus: 'failed', lastBuildAt: now }).where(eq(projects.slug, slug)).run();
+        db.insert(buildHistory).values({
+          projectSlug: slug,
+          platform: graph.architecture,
+          status: 'failed',
+          durationMs,
+          uf2Bytes: 0,
+          logExcerpt: logs.slice(-10).join('\n'),
+          createdAt: now,
+        }).run();
+        sendEvent('done', `Build failed (exit ${buildCode}).`, { status: 'failed', durationMs, uf2Available: false });
+      }
+      res.end();
+    } catch (err) {
+      serverLog('ERROR', 'build', 'Build threw unexpected error', { slug, error: err instanceof Error ? err.message : String(err) });
+      sendEvent('error', err instanceof Error ? err.message : 'Unexpected build error');
+      sendEvent('done', 'Build aborted due to error.', { status: 'failed', uf2Available: false });
+      res.end();
+    } finally {
+      activeBuilds.delete(slug);
+    }
+  });
+
+  // Download compiled UF2 firmware
+  app.get('/api/projects/:slug/firmware.uf2', (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    const buildDir = path.join(dir, 'build');
+    if (!fs.existsSync(buildDir)) {
+      res.status(404).json({ error: 'No build directory found. Compile with Pico SDK 2.x first.' });
+      return;
+    }
+    const uf2Files = fs.readdirSync(buildDir).filter((f) => f.endsWith('.uf2'));
+    if (uf2Files.length === 0) {
+      res.status(404).json({ error: 'No compiled .uf2 artifact found on disk.' });
+      return;
+    }
+    const uf2Path = path.resolve(buildDir, path.basename(uf2Files[0]));
+    if (!uf2Path.startsWith(buildDir + path.sep)) {
+      res.status(403).json({ error: 'Forbidden path' });
+      return;
+    }
+    res.download(uf2Path, `${slug}.uf2`);
+  });
+
+  // Attempt picotool flashing in BOOTSEL mode
+  app.post('/api/projects/:slug/flash', async (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    const toolchain = await detectToolchain();
+    if (!toolchain.picotool.installed) {
+      res.status(503).json({
+        ok: false,
+        error: 'picotool is not installed on the server host. Export the ZIP, build locally with Pico SDK 2.x, then flash via picotool or BOOTSEL mass storage.',
+      });
+      return;
+    }
+    const buildDir = path.join(dir, 'build');
+    const uf2Files = fs.existsSync(buildDir) ? fs.readdirSync(buildDir).filter((f) => f.endsWith('.uf2')) : [];
+    if (uf2Files.length === 0) {
+      res.status(404).json({ ok: false, error: 'No compiled .uf2 firmware available on disk to flash.' });
+      return;
+    }
+    const uf2Path = path.resolve(buildDir, path.basename(uf2Files[0]));
+    if (!uf2Path.startsWith(buildDir + path.sep)) {
+      res.status(403).json({ ok: false, error: 'Invalid firmware path' });
+      return;
+    }
+    try {
+      const { stdout, stderr } = await execFileAsync('picotool', ['load', '-f', uf2Path], { timeout: 15000 });
+      res.json({ ok: true, output: `${stdout}\n${stderr}`.trim() });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'picotool flash failed (verify Pico 2 is connected in BOOTSEL mode).',
+      });
+    }
+  });
+
+  // Real binary .zip archive export of the Pico SDK 2.x project
+  app.get('/api/projects/:slug/export.zip', (req, res) => {
+    const slug = req.params.slug;
+    const dir = resolveProjectDir(slug);
+    if (!dir) {
+      res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    const projectJsonPath = path.join(dir, 'project.json');
+    if (!fs.existsSync(projectJsonPath)) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    try {
+      const graph = JSON.parse(fs.readFileSync(projectJsonPath, 'utf8')) as ProjectGraph;
+      writeProjectToDisk(graph);
+      const generated = generateProjectFiles(graph);
+      const readme = [
+        `# ${graph.name} (Raspberry Pi Pico 2 / RP2350A)`,
+        ``,
+        `Target platform: \`${graph.architecture}\``,
+        `System clock: \`${graph.sysClockMhz} MHz\``,
+        ``,
+        `## Build with Pico SDK 2.x`,
+        `\`\`\``,
+        `export PICO_SDK_PATH=/path/to/pico-sdk`,
+        `cmake -B build -DPICO_PLATFORM=${graph.architecture}`,
+        `cmake --build build`,
+        `\`\`\``,
+        ``,
+        `## Flash to Pico 2 (BOOTSEL mode)`,
+        `\`\`\``,
+        `picotool load -f build/${slug}.uf2`,
+        `\`\`\``,
+      ].join('\n');
+
+      const entries = [
+        { path: `${slug}/README.md`, content: readme },
+        { path: `${slug}/project.json`, content: JSON.stringify(graph, null, 2) },
+        { path: `${slug}/CMakeLists.txt`, content: generated.cmakeLists },
+        { path: `${slug}/src/main.c`, content: generated.mainC },
+        { path: `${slug}/src/schematic_init.h`, content: generated.schematicInitH },
+        { path: `${slug}/src/generated/peripherals.c`, content: generated.peripheralsC },
+        ...generated.pioFiles.map((pf) => ({
+          path: `${slug}/pio/${sanitizeFilename(pf.filename)}`,
+          content: pf.content,
+        })),
+      ];
+
+      const zipBuf = createZipBuffer(entries);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
+      res.setHeader('Content-Length', String(zipBuf.length));
+      res.send(zipBuf);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to build ZIP archive' });
+    }
+  });
+
+  // Global API error handler
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    serverLog('ERROR', 'api', message);
+    res.status(500).json({ error: message });
+  });
+
+  // Mount Vite in dev or serve built assets in prod
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    serverLog('INFO', 'boot', `RP2350 Creator Studio listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  serverLog('ERROR', 'boot', 'Fatal startup failure', { error: err instanceof Error ? err.message : String(err) });
+  process.exit(1);
+});

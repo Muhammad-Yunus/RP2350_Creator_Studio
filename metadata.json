@@ -1,0 +1,6 @@
+{
+  "name": "RP2350 Creator Studio",
+  "description": "PSoC Creator-style visual schematic IDE, Visual PIO builder, pinout configurator, and Pico SDK 2.x firmware studio for Raspberry Pi Pico 2 (RP2350A).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

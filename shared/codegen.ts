@@ -1,0 +1,430 @@
+import type {
+  GeneratedFiles,
+  PioInstruction,
+  PioProgramConfig,
+  ProjectGraph,
+  SchematicNode,
+} from './types.ts';
+import { maxDelayForSideSet } from './pioAssembler.ts';
+
+function sanitizeIdent(value: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9_]/g, '_').replace(/^(\d)/, '_$1');
+  return cleaned || 'block';
+}
+
+export function formatPioInstruction(inst: PioInstruction, sideSetBits: number): string {
+  const lines: string[] = [];
+  if (inst.label && inst.label.trim()) {
+    lines.push(`${sanitizeIdent(inst.label.trim())}:`);
+  }
+  const op = inst.opcode.toLowerCase();
+  const operand = inst.operand.trim();
+  const maxDelay = maxDelayForSideSet(sideSetBits);
+  const parts = [`    ${op}${operand ? ' ' + operand : ''}`];
+  if (sideSetBits > 0 && inst.sideSet !== null && inst.sideSet !== undefined) {
+    parts.push(`side ${inst.sideSet}`);
+  }
+  if (inst.delay > 0) {
+    parts.push(`[${Math.min(maxDelay, Math.max(0, inst.delay))}]`);
+  }
+  let line = parts.join(' ');
+  if (inst.comment && inst.comment.trim()) {
+    line = `${line.padEnd(32)} ; ${inst.comment.trim()}`;
+  }
+  lines.push(line);
+  return lines.join('\n');
+}
+
+export function compilePioProgramText(config: PioProgramConfig): string {
+  if (config.useRaw && config.rawCode) {
+    return config.rawCode;
+  }
+  const prog = sanitizeIdent(config.programName || 'custom_pio').toLowerCase();
+  const isInputProgram = config.fifoJoin === 'RX' || prog.includes('quad') || prog.includes('enc');
+  const pinCount = Math.max(1, config.sideSetBits > 0 ? config.sideSetBits : isInputProgram ? 2 : 1);
+  const lines: string[] = [];
+  lines.push(`; RP2350 Creator Studio — Pico SDK 2.x PIO Program`);
+  lines.push(`; Block: ${config.pioBlock} / ${config.stateMachine} | Side-set: ${config.sideSetBits}b | Max delay: ${maxDelayForSideSet(config.sideSetBits)}`);
+  lines.push(`.program ${prog}`);
+  if (config.sideSetBits > 0) {
+    lines.push(`.side_set ${config.sideSetBits}`);
+  }
+  lines.push('');
+
+  config.instructions.forEach((inst, idx) => {
+    if (idx === config.wrapTarget) {
+      lines.push('.wrap_target');
+    }
+    lines.push(formatPioInstruction(inst, config.sideSetBits));
+    if (idx === config.wrap) {
+      lines.push('.wrap');
+    }
+  });
+
+  if (config.instructions.length > 0 && config.wrap >= config.instructions.length) {
+    lines.push('.wrap');
+  }
+
+  lines.push('');
+  lines.push(`% c-sdk {`);
+  lines.push(`#include "hardware/pio.h"`);
+  lines.push(`#include "hardware/clocks.h"`);
+  lines.push(`static inline void ${prog}_program_init(PIO pio, uint sm, uint offset, uint pin_base, float clkdiv) {`);
+  lines.push(`    pio_sm_config c = ${prog}_program_get_default_config(offset);`);
+  lines.push(`    for (uint i = 0; i < ${pinCount}u; ++i) {`);
+  lines.push(`        pio_gpio_init(pio, pin_base + i);`);
+  lines.push(`    }`);
+  lines.push(`    pio_sm_set_consecutive_pindirs(pio, sm, pin_base, ${pinCount}u, ${isInputProgram ? 'false' : 'true'});`);
+  if (isInputProgram) {
+    lines.push(`    sm_config_set_in_pins(&c, pin_base);`);
+  } else if (config.sideSetBits > 0) {
+    lines.push(`    sm_config_set_sideset_pins(&c, pin_base);`);
+    lines.push(`    sm_config_set_out_pins(&c, pin_base, 1);`);
+    lines.push(`    sm_config_set_out_shift(&c, false, true, 24);`);
+  } else {
+    lines.push(`    sm_config_set_out_pins(&c, pin_base, 1);`);
+    lines.push(`    sm_config_set_set_pins(&c, pin_base, 1);`);
+  }
+  if (config.fifoJoin === 'TX') {
+    lines.push(`    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);`);
+  } else if (config.fifoJoin === 'RX') {
+    lines.push(`    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);`);
+  }
+  lines.push(`    sm_config_set_clkdiv(&c, clkdiv);`);
+  lines.push(`    pio_sm_init(pio, sm, offset, &c);`);
+  lines.push(`    pio_sm_set_enabled(pio, sm, true);`);
+  lines.push(`}`);
+  lines.push(`%}`);
+  return lines.join('\n');
+}
+
+function getPinNumber(node: SchematicNode): number | null {
+  if (typeof node.data.properties.gpio === 'number' && Number.isInteger(node.data.properties.gpio)) {
+    return node.data.properties.gpio;
+  }
+  const match = (node.data.properties.pin || node.data.instanceName || '').match(/GP(\d{1,2})/i);
+  if (match) {
+    const parsed = parseInt(match[1], 10);
+    if (parsed >= 0 && parsed <= 29) return parsed;
+  }
+  return null;
+}
+
+export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
+  const safeSlug = sanitizeIdent(graph.slug || 'pico2_project').toLowerCase();
+  const pioFiles: Array<{ filename: string; content: string; nodeId: string }> = [];
+  const usedPioFilenames = new Map<string, number>();
+
+  const pinNodes = graph.nodes.filter((n) => n.data.shape === 'pin');
+  const pioNodes = graph.nodes.filter((n) => n.data.pioProgram);
+  const adcNodes = graph.nodes.filter((n) => n.data.symbolKind === 'adc' || n.data.catalogId.includes('adc'));
+  const pwmNodes = graph.nodes.filter((n) => n.data.symbolKind === 'pwm' || n.data.catalogId.includes('pwm'));
+  const dmaNodes = graph.nodes.filter((n) => n.data.symbolKind === 'dma' || n.data.catalogId.includes('dma'));
+  const hstxNodes = graph.nodes.filter((n) => n.data.symbolKind === 'hstx' || n.data.catalogId.includes('hstx'));
+  const usbNodes = graph.nodes.filter((n) => n.data.symbolKind === 'usb' || n.data.catalogId.includes('usb'));
+  const uartNodes = graph.nodes.filter((n) => n.data.symbolKind === 'uart' || n.data.catalogId.includes('uart'));
+  const isrNodes = graph.nodes.filter((n) => n.data.shape === 'isr');
+
+  const enableUsbStdio = graph.enableUsbStdio !== undefined ? graph.enableUsbStdio : true;
+  const enableUartStdio = graph.enableUartStdio !== undefined ? graph.enableUartStdio : uartNodes.length > 0 && !enableUsbStdio;
+
+  const usedGpio = new Set<number>();
+  const pinDefines: string[] = [];
+
+  for (const pn of pinNodes) {
+    const gp = getPinNumber(pn);
+    if (gp !== null && !usedGpio.has(gp)) {
+      usedGpio.add(gp);
+      const macro = `PIN_${sanitizeIdent(pn.data.instanceName).toUpperCase()}`;
+      pinDefines.push(`#define ${macro.padEnd(32)} ${gp}u  // GP${gp}`);
+    }
+  }
+
+  // Deduplicate .pio filenames safely if user placed two blocks with same name
+  const pioMeta: Array<{ node: SchematicNode; progName: string; filename: string }> = [];
+  for (const node of pioNodes) {
+    const prog = node.data.pioProgram!;
+    const baseName = sanitizeIdent(prog.programName || node.data.instanceName).toLowerCase();
+    const seen = usedPioFilenames.get(baseName) || 0;
+    usedPioFilenames.set(baseName, seen + 1);
+    const uniqueName = seen === 0 ? baseName : `${baseName}_${seen + 1}`;
+    const filename = `${uniqueName}.pio`;
+    const normalizedProg = seen === 0 ? prog : { ...prog, programName: uniqueName };
+    pioFiles.push({
+      filename,
+      content: compilePioProgramText(normalizedProg),
+      nodeId: node.id,
+    });
+    pioMeta.push({ node, progName: uniqueName, filename });
+  }
+
+  const linkLibs = ['pico_stdlib', 'hardware_clocks', 'hardware_gpio'];
+  if (pioFiles.length > 0) linkLibs.push('hardware_pio');
+  if (adcNodes.length > 0) linkLibs.push('hardware_adc');
+  if (pwmNodes.length > 0) linkLibs.push('hardware_pwm');
+  if (dmaNodes.length > 0) linkLibs.push('hardware_dma');
+  if (isrNodes.length > 0) linkLibs.push('hardware_irq');
+  if (uartNodes.length > 0) linkLibs.push('hardware_uart');
+  if (hstxNodes.length > 0) linkLibs.push('hardware_structs');
+
+  const cmakeLines = [
+    `# Generated by RP2350 Creator Studio`,
+    `# Project: ${graph.name}`,
+    `cmake_minimum_required(VERSION 3.20)`,
+    ``,
+    `set(CMAKE_C_STANDARD 11)`,
+    `set(CMAKE_CXX_STANDARD 17)`,
+    `set(PICO_BOARD pico2 CACHE STRING "Target board")`,
+    `set(PICO_PLATFORM ${graph.architecture} CACHE STRING "RP2350 core architecture")`,
+    ``,
+    `# Locate Pico SDK 2.x directly via PICO_SDK_PATH`,
+    `if(DEFINED ENV{PICO_SDK_PATH} AND (NOT PICO_SDK_PATH))`,
+    `    set(PICO_SDK_PATH $ENV{PICO_SDK_PATH})`,
+    `endif()`,
+    `if(NOT PICO_SDK_PATH)`,
+    `    message(FATAL_ERROR "PICO_SDK_PATH is not set. Point it to your Pico SDK 2.x checkout.")`,
+    `endif()`,
+    `include("\${PICO_SDK_PATH}/external/pico_sdk_import.cmake")`,
+    ``,
+    `project(${safeSlug} C CXX ASM)`,
+    `pico_sdk_init()`,
+    ``,
+    `add_executable(${safeSlug}`,
+    `    src/main.c`,
+    `    src/generated/peripherals.c`,
+    `)`,
+    ``,
+    `target_include_directories(${safeSlug} PRIVATE`,
+    `    \${CMAKE_CURRENT_LIST_DIR}/src`,
+    `    \${CMAKE_CURRENT_LIST_DIR}/src/generated`,
+    `)`,
+    ``,
+  ];
+
+  for (const pf of pioFiles) {
+    cmakeLines.push(`pico_generate_pio_header(${safeSlug} \${CMAKE_CURRENT_LIST_DIR}/pio/${pf.filename})`);
+  }
+  if (pioFiles.length > 0) cmakeLines.push('');
+
+  cmakeLines.push(`target_link_libraries(${safeSlug} PRIVATE`);
+  for (const lib of linkLibs) {
+    cmakeLines.push(`    ${lib}`);
+  }
+  cmakeLines.push(`)`);
+  cmakeLines.push('');
+  cmakeLines.push(`# USB CDC enabled=${enableUsbStdio || usbNodes.length > 0}, UART stdio=${enableUartStdio}`);
+  cmakeLines.push(`pico_enable_stdio_usb(${safeSlug} ${enableUsbStdio || usbNodes.length > 0 ? '1' : '0'})`);
+  cmakeLines.push(`pico_enable_stdio_uart(${safeSlug} ${enableUartStdio ? '1' : '0'})`);
+  cmakeLines.push(`pico_add_extra_outputs(${safeSlug})`);
+
+  const headerLines = [
+    `/**`,
+    ` * @file schematic_init.h`,
+    ` * @brief Auto-generated RP2350A hardware map for ${graph.name}`,
+    ` */`,
+    `#ifndef SCHEMATIC_INIT_H`,
+    `#define SCHEMATIC_INIT_H`,
+    ``,
+    `#include <stdint.h>`,
+    `#include <stdbool.h>`,
+    `#include "pico/stdlib.h"`,
+    ``,
+    `#define RP2350_SYS_CLOCK_MHZ         ${graph.sysClockMhz}u`,
+    `#define RP2350_SYS_CLOCK_HZ          (${graph.sysClockMhz}000000u)`,
+    `#define RP2350_TARGET_ARCH           "${graph.architecture}"`,
+    ``,
+    `// --- Schematic GPIO Pin Assignments ---`,
+    ...(pinDefines.length > 0 ? pinDefines : ['// No physical pin terminals placed']),
+    ``,
+    `// --- Runtime Handles ---`,
+    `extern int g_dma_channels[${Math.max(1, dmaNodes.length)}];`,
+    ``,
+    `// --- Peripheral Initialization API ---`,
+    `void schematic_init_clocks(void);`,
+    `void schematic_init_gpio(void);`,
+    `void schematic_init_peripherals(void);`,
+    `void schematic_emit_telemetry(uint32_t tick, uint16_t adc_raw);`,
+    ``,
+    `#endif // SCHEMATIC_INIT_H`,
+  ];
+
+  const periphLines = [
+    `/**`,
+    ` * @file peripherals.c`,
+    ` * @brief Auto-generated Pico SDK 2.x peripheral initialization for ${graph.name}`,
+    ` */`,
+    `#include <stdio.h>`,
+    `#include "schematic_init.h"`,
+    `#include "hardware/clocks.h"`,
+    `#include "hardware/gpio.h"`,
+  ];
+  if (pioFiles.length > 0) {
+    periphLines.push(`#include "hardware/pio.h"`);
+    for (const pf of pioFiles) {
+      periphLines.push(`#include "${pf.filename}.h"`);
+    }
+  }
+  if (adcNodes.length > 0) periphLines.push(`#include "hardware/adc.h"`);
+  if (pwmNodes.length > 0) periphLines.push(`#include "hardware/pwm.h"`);
+  if (dmaNodes.length > 0) periphLines.push(`#include "hardware/dma.h"`);
+  if (uartNodes.length > 0) periphLines.push(`#include "hardware/uart.h"`);
+  if (isrNodes.length > 0) periphLines.push(`#include "hardware/irq.h"`);
+  periphLines.push('');
+  periphLines.push(`int g_dma_channels[${Math.max(1, dmaNodes.length)}] = { -1 };`);
+  periphLines.push('');
+
+  for (const isr of isrNodes) {
+    const fn = sanitizeIdent(isr.data.instanceName).toLowerCase();
+    periphLines.push(`static volatile uint32_t g_isr_${fn}_hits = 0u;`);
+    periphLines.push(`void __not_in_flash_func(isr_${fn}_handler)(void) {`);
+    periphLines.push(`    g_isr_${fn}_hits++;`);
+    periphLines.push(`}`);
+    periphLines.push('');
+  }
+
+  periphLines.push(`void schematic_init_clocks(void) {`);
+  periphLines.push(`    set_sys_clock_khz(RP2350_SYS_CLOCK_MHZ * 1000u, true);`);
+  periphLines.push(`}`);
+  periphLines.push('');
+
+  periphLines.push(`void schematic_init_gpio(void) {`);
+  const configuredGp = new Set<number>();
+  for (const pn of pinNodes) {
+    const gp = getPinNumber(pn);
+    if (gp === null || configuredGp.has(gp)) continue;
+    configuredGp.add(gp);
+    const isOut = pn.data.properties.direction === 'OUT';
+    periphLines.push(`    gpio_init(${gp}u); // ${pn.data.instanceName}`);
+    periphLines.push(`    gpio_set_dir(${gp}u, ${isOut ? 'GPIO_OUT' : 'GPIO_IN'});`);
+  }
+  periphLines.push(`}`);
+  periphLines.push('');
+
+  periphLines.push(`void schematic_init_peripherals(void) {`);
+
+  if (pioMeta.length > 0) {
+    periphLines.push(`    // PIO State Machines`);
+    for (const pm of pioMeta) {
+      const cfg = pm.node.data.pioProgram!;
+      const pioInst = cfg.pioBlock.toLowerCase();
+      const smIdx = cfg.stateMachine.replace('SM', '');
+      const pin = pm.node.data.properties.gpio ?? 16;
+      const clkDiv = Math.max(1.0, Number(cfg.clockDiv || 1));
+      periphLines.push(`    { // ${pm.node.data.instanceName}`);
+      periphLines.push(`        uint offset = pio_add_program(${pioInst}, &${pm.progName}_program);`);
+      periphLines.push(`        ${pm.progName}_program_init(${pioInst}, ${smIdx}u, offset, ${pin}u, ${clkDiv.toFixed(2)}f);`);
+      periphLines.push(`    }`);
+    }
+  }
+
+  if (adcNodes.length > 0) {
+    periphLines.push(`    // 12-bit SAR ADC (initialized once)`);
+    periphLines.push(`    adc_init();`);
+    const adcPinsInit = new Set<number>();
+    for (const adc of adcNodes) {
+      const rawGp = adc.data.properties.gpio ?? 26;
+      const gp = rawGp >= 26 && rawGp <= 28 ? rawGp : 26;
+      if (!adcPinsInit.has(gp)) {
+        adcPinsInit.add(gp);
+        periphLines.push(`    adc_gpio_init(${gp}u); // ${adc.data.instanceName}`);
+      }
+    }
+    const firstAdcGp = Math.max(26, Math.min(28, adcNodes[0].data.properties.gpio ?? 26));
+    periphLines.push(`    adc_select_input(${firstAdcGp - 26}u);`);
+  }
+
+  if (pwmNodes.length > 0) {
+    periphLines.push(`    // PWM Slices`);
+    for (const pwm of pwmNodes) {
+      const gp = pwm.data.properties.gpio ?? 15;
+      const duty = Math.min(100, Math.max(0, pwm.data.properties.dutyCycle ?? 50));
+      periphLines.push(`    { // ${pwm.data.instanceName}`);
+      periphLines.push(`        gpio_set_function(${gp}u, GPIO_FUNC_PWM);`);
+      periphLines.push(`        uint slice = pwm_gpio_to_slice_num(${gp}u);`);
+      periphLines.push(`        pwm_set_wrap(slice, 1000u);`);
+      periphLines.push(`        pwm_set_chan_level(slice, pwm_gpio_to_channel(${gp}u), ${Math.round(duty * 10)}u);`);
+      periphLines.push(`        pwm_set_enabled(slice, true);`);
+      periphLines.push(`    }`);
+    }
+  }
+
+  if (hstxNodes.length > 0) {
+    periphLines.push(`    // HSTX TMDS lanes (RP2350 GP12..GP15)`);
+    periphLines.push(`    for (uint pin = 12u; pin <= 15u; ++pin) {`);
+    periphLines.push(`        gpio_set_function(pin, GPIO_FUNC_HSTX);`);
+    periphLines.push(`    }`);
+  }
+
+  if (uartNodes.length > 0) {
+    periphLines.push(`    // Hardware UART0`);
+    periphLines.push(`    uart_init(uart0, 115200u);`);
+    periphLines.push(`    gpio_set_function(0u, GPIO_FUNC_UART);`);
+    periphLines.push(`    gpio_set_function(1u, GPIO_FUNC_UART);`);
+  }
+
+  if (dmaNodes.length > 0) {
+    periphLines.push(`    // Claim DMA channels with default 32-bit config`);
+    dmaNodes.forEach((d, idx) => {
+      periphLines.push(`    { // ${d.data.instanceName}`);
+      periphLines.push(`        int ch = dma_claim_unused_channel(true);`);
+      periphLines.push(`        dma_channel_config cfg = dma_channel_get_default_config(ch);`);
+      periphLines.push(`        channel_config_set_transfer_data_size(&cfg, DMA_SIZE_32);`);
+      periphLines.push(`        g_dma_channels[${idx}] = ch;`);
+      periphLines.push(`    }`);
+    });
+  }
+
+  periphLines.push(`}`);
+  periphLines.push('');
+
+  // Real structured telemetry matching Live Probe Web Serial parser
+  periphLines.push(`void schematic_emit_telemetry(uint32_t tick, uint16_t adc_raw) {`);
+  const probeGp = pinNodes.slice(0, 4).map((p) => getPinNumber(p)).filter((v): v is number => v !== null);
+  const c0 = probeGp[0] !== undefined ? `gpio_get(${probeGp[0]}u)` : `(tick & 1u)`;
+  const c1 = probeGp[1] !== undefined ? `gpio_get(${probeGp[1]}u)` : `((tick >> 1) & 1u)`;
+  const c2 = probeGp[2] !== undefined ? `gpio_get(${probeGp[2]}u)` : `((tick >> 2) & 1u)`;
+  const c3 = probeGp[3] !== undefined ? `gpio_get(${probeGp[3]}u)` : `((tick >> 3) & 1u)`;
+  periphLines.push(`    printf("TEL:%lu,%u,%u,%u,%u,%u\\n",`);
+  periphLines.push(`           (unsigned long)tick, (unsigned)(${c0}), (unsigned)(${c1}), (unsigned)(${c2}), (unsigned)(${c3}), (unsigned)adc_raw);`);
+  periphLines.push(`}`);
+
+  const mainLines = [
+    `/**`,
+    ` * @file main.c`,
+    ` * @brief Entry point for ${graph.name} (Raspberry Pi Pico 2 / RP2350A)`,
+    ` * Architecture: ${graph.architecture} | System Clock: ${graph.sysClockMhz} MHz`,
+    ` */`,
+    `#include <stdio.h>`,
+    `#include "pico/stdlib.h"`,
+    `#include "schematic_init.h"`,
+  ];
+  if (adcNodes.length > 0) mainLines.push(`#include "hardware/adc.h"`);
+  mainLines.push(
+    ``,
+    `int main(void) {`,
+    `    schematic_init_clocks();`,
+    `    stdio_init_all();`,
+    `    schematic_init_gpio();`,
+    `    schematic_init_peripherals();`,
+    ``,
+    `    printf("[RP2350] Booted %s (%s @ %u MHz)\\n", "${graph.name}", RP2350_TARGET_ARCH, RP2350_SYS_CLOCK_MHZ);`,
+    ``,
+    `    uint32_t tick = 0u;`,
+    `    while (true) {`,
+    adcNodes.length > 0 ? `        uint16_t adc_raw = adc_read();` : `        uint16_t adc_raw = 0u;`,
+    `        schematic_emit_telemetry(tick, adc_raw);`,
+    `        tick++;`,
+    `        sleep_ms(50);`,
+    `    }`,
+    `    return 0;`,
+    `}`,
+  );
+
+  return {
+    cmakeLists: cmakeLines.join('\n'),
+    mainC: mainLines.join('\n'),
+    schematicInitH: headerLines.join('\n'),
+    peripheralsC: periphLines.join('\n'),
+    pioFiles,
+  };
+}
