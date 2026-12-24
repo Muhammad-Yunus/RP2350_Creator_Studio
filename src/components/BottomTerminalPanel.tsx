@@ -153,7 +153,7 @@ export function BottomTerminalPanel() {
                   <span className="text-slate-400 shrink-0 tabular-nums">{entry.ts}</span>
                   <span className="text-slate-400 shrink-0 w-[62px] truncate">[{entry.source}]</span>
                   <span
-                    className={
+                    className={`whitespace-pre-wrap break-words min-w-0 ${
                       entry.level === 'error'
                         ? 'text-red-700'
                         : entry.level === 'warn'
@@ -161,7 +161,7 @@ export function BottomTerminalPanel() {
                         : entry.level === 'success'
                         ? 'text-emerald-700'
                         : 'text-slate-700'
-                    }
+                    }`}
                   >
                     {entry.text}
                   </span>

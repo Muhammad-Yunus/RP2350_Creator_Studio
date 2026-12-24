@@ -218,8 +218,15 @@ async function detectToolchain(): Promise<ToolchainStatus & { writableProjects: 
     const verFile = path.join(picoSdkPath, 'pico_sdk_version.cmake');
     if (fs.existsSync(verFile)) {
       const text = fs.readFileSync(verFile, 'utf8');
-      const m = text.match(/PICO_SDK_VERSION_STRING\s+"([^"]+)"/);
-      if (m) sdkVersion = m[1];
+      const major = text.match(/set\s*\(\s*PICO_SDK_VERSION_MAJOR\s+([0-9]+)/i)?.[1];
+      const minor = text.match(/set\s*\(\s*PICO_SDK_VERSION_MINOR\s+([0-9]+)/i)?.[1];
+      const rev = text.match(/set\s*\(\s*PICO_SDK_VERSION_REVISION\s+([0-9]+)/i)?.[1];
+      if (major && minor && rev) {
+        sdkVersion = `${major}.${minor}.${rev}`;
+      } else {
+        const m = text.match(/PICO_SDK_VERSION_STRING\s+"([^"]+)"/);
+        if (m && !m[1].includes('${')) sdkVersion = m[1];
+      }
     }
   }
   let writableProjects = false;
@@ -598,22 +605,27 @@ async function startServer(): Promise<void> {
     let clientClosed = false;
 
     const startTime = Date.now();
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    req.on('close', () => {
-      clientClosed = true;
-      if (currentChild && !currentChild.killed) {
-        serverLog('WARN', 'build', `Client disconnected; terminating child build process for ${slug}`);
-        currentChild.kill('SIGTERM');
+    // Listen on `res` (not `req`): express.json() closes `req` as soon as the POST body is consumed.
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+        if (currentChild && !currentChild.killed) {
+          serverLog('WARN', 'build', `Client disconnected; terminating child build process for ${slug}`);
+          currentChild.kill();
+        }
       }
     });
 
     const sendEvent = (type: string, message: string, extra?: Record<string, unknown>) => {
       if (!clientClosed && !res.writableEnded) {
         res.write(`data: ${JSON.stringify({ type, message, ts: new Date().toISOString(), ...extra })}\n\n`);
+        (res as Response & { flush?: () => void }).flush?.();
       }
     };
 
@@ -623,9 +635,15 @@ async function startServer(): Promise<void> {
       sendEvent(type, message);
     };
 
+    const finishResponse = () => {
+      if (!res.writableEnded) res.end();
+    };
+
     try {
       const graph = JSON.parse(fs.readFileSync(projectJsonPath, 'utf8')) as ProjectGraph;
       if (requestedArch) graph.architecture = requestedArch;
+
+      serverLog('INFO', 'build', `Build started for ${slug} (${graph.architecture})`);
 
       const { filesWritten } = writeProjectToDisk(graph);
       const generated = generateProjectFiles(graph);
@@ -657,30 +675,51 @@ async function startServer(): Promise<void> {
           status: 'failed',
           durationMs,
           uf2Bytes: 0,
-          logExcerpt: logs.slice(-10).join('\n'),
+          logExcerpt: logs.slice(-20).join('\n'),
           createdAt: now,
         }).run();
+        serverLog('WARN', 'build', `Build aborted for ${slug}: ${pioErrorCount} PIO assembly error(s)`);
         sendEvent('done', `Build aborted: ${pioErrorCount} PIO assembly error(s). Fix them in Visual PIO Studio.`, {
           status: 'failed',
           durationMs,
           uf2Available: false,
         });
-        res.end();
+        finishResponse();
         return;
       }
 
+      log('info', '[toolchain] Probing host build toolchain...');
       const toolchain = await detectToolchain();
+      const targetCompiler = graph.architecture === 'rp2350-riscv' ? toolchain.riscvGcc : toolchain.armGcc;
+      const targetCompilerName = graph.architecture === 'rp2350-riscv' ? 'riscv32-unknown-elf-gcc' : 'arm-none-eabi-gcc';
+      const formatTool = (label: string, info: { installed: boolean; version: string | null; path: string | null }) =>
+        info.installed
+          ? `${label}: OK (${info.version || 'detected'} @ ${info.path || 'PATH'})`
+          : `${label}: NOT FOUND`;
+
+      log('info', `[toolchain] Host: ${process.platform}/${process.arch} | Node ${process.version}`);
+      log('info', `[toolchain] ${formatTool('cmake', toolchain.cmake)}`);
+      log('info', `[toolchain] ${formatTool('ninja', toolchain.ninja)}`);
+      log('info', `[toolchain] ${formatTool('make', toolchain.make)}`);
+      log('info', `[toolchain] ${formatTool(targetCompilerName, targetCompiler)}`);
+      log(
+        'info',
+        toolchain.picoSdkExists
+          ? `[toolchain] PICO_SDK_PATH: OK (${toolchain.sdkVersion ? `v${toolchain.sdkVersion} ` : ''}@ ${toolchain.picoSdkPath})`
+          : `[toolchain] PICO_SDK_PATH: NOT FOUND (${toolchain.picoSdkPath || 'unset'})`
+      );
+      log('info', `[toolchain] ${formatTool('picotool', toolchain.picotool)}`);
+
       const buildDir = path.join(dir, 'build');
       fs.mkdirSync(buildDir, { recursive: true });
 
-      if (!toolchain.canRealBuild) {
-        const missing: string[] = [];
-        if (!toolchain.cmake.installed) missing.push('cmake');
-        if (!toolchain.ninja.installed && !toolchain.make.installed) missing.push('ninja/make');
-        if (graph.architecture === 'rp2350-riscv' && !toolchain.riscvGcc.installed) missing.push('riscv32-unknown-elf-gcc');
-        else if (!toolchain.armGcc.installed) missing.push('arm-none-eabi-gcc');
-        if (!toolchain.picoSdkExists) missing.push('PICO_SDK_PATH');
+      const missing: string[] = [];
+      if (!toolchain.cmake.installed) missing.push('cmake');
+      if (!toolchain.ninja.installed && !toolchain.make.installed) missing.push('ninja/make');
+      if (!targetCompiler.installed) missing.push(targetCompilerName);
+      if (!toolchain.picoSdkExists) missing.push('PICO_SDK_PATH');
 
+      if (missing.length > 0) {
         log('error', `[toolchain] Cannot compile .uf2 on this host — missing: ${missing.join(', ')}`);
         log('info', `[export] Use "Export ZIP" to download the validated Pico SDK 2.x project and compile locally:`);
         log('info', `         PICO_SDK_PATH=/path/to/pico-sdk cmake -B build -DPICO_PLATFORM=${graph.architecture} && cmake --build build`);
@@ -697,49 +736,93 @@ async function startServer(): Promise<void> {
           status: 'missing_toolchain',
           durationMs,
           uf2Bytes: 0,
-          logExcerpt: logs.slice(-10).join('\n'),
+          logExcerpt: logs.slice(-20).join('\n'),
           createdAt: now,
         }).run();
 
+        serverLog('WARN', 'build', `Build blocked for ${slug}: missing ${missing.join(', ')}`);
         sendEvent('done', `PIO validation passed; native compilation blocked (missing: ${missing.join(', ')}).`, {
           status: 'missing_toolchain',
           missingTools: missing,
           durationMs,
           uf2Available: false,
         });
-        res.end();
+        finishResponse();
         return;
       }
 
       const generator = toolchain.ninja.installed ? 'Ninja' : 'Unix Makefiles';
-      log('info', `[cmake] Configuring with "${generator}"...`);
+      const cmakeBin = toolchain.cmake.path || 'cmake';
+      const cmakeSdkPath = (toolchain.picoSdkPath || '').replace(/\\/g, '/');
+      const childEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        PICO_SDK_PATH: toolchain.picoSdkPath || process.env.PICO_SDK_PATH,
+      };
+      const formatCmd = (cmd: string, args: string[]) =>
+        [cmd, ...args].map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ');
 
-      const runStep = (cmd: string, args: string[], cwd: string) =>
+      const runStep = (stepName: string, cmd: string, args: string[], cwd: string) =>
         new Promise<number>((resolve) => {
-          const child = spawn(cmd, args, { cwd, env: { ...process.env }, shell: false });
+          const stepStart = Date.now();
+          let stdoutBuf = '';
+          let stderrBuf = '';
+          const flushLines = (streamType: 'stdout' | 'stderr', buf: string, isFinal = false): string => {
+            const parts = buf.split(/\r?\n/);
+            const rest = isFinal ? '' : (parts.pop() ?? '');
+            for (const rawLine of parts) {
+              const trimmed = rawLine.replace(/\r$/, '');
+              if (trimmed.length > 0) log(streamType, trimmed);
+            }
+            return rest;
+          };
+
+          const child = spawn(cmd, args, {
+            cwd,
+            env: childEnv,
+            shell: false,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
           currentChild = child;
-          child.stdout?.on('data', (chunk: Buffer) => {
-            chunk.toString().split(/\r?\n/).filter(Boolean).forEach((l) => log('stdout', l));
+          child.stdout?.setEncoding('utf8');
+          child.stderr?.setEncoding('utf8');
+          child.stdout?.on('data', (chunk: string) => {
+            stdoutBuf = flushLines('stdout', stdoutBuf + chunk);
           });
-          child.stderr?.on('data', (chunk: Buffer) => {
-            chunk.toString().split(/\r?\n/).filter(Boolean).forEach((l) => log('stderr', l));
+          child.stderr?.on('data', (chunk: string) => {
+            stderrBuf = flushLines('stderr', stderrBuf + chunk);
           });
-          child.on('close', (code) => {
+          child.on('close', (code, signal) => {
+            flushLines('stdout', stdoutBuf, true);
+            flushLines('stderr', stderrBuf, true);
+            stdoutBuf = '';
+            stderrBuf = '';
             currentChild = null;
+            const elapsed = Date.now() - stepStart;
+            log(
+              code === 0 ? 'info' : 'error',
+              `[${stepName}] Exited with code ${code ?? 'null'}${signal ? ` (signal ${signal})` : ''} in ${elapsed}ms`
+            );
             resolve(code ?? 1);
           });
           child.on('error', (err) => {
             currentChild = null;
-            log('error', err.message);
+            log('error', `[${stepName}] Failed to spawn "${cmd}": ${err.message}`);
             resolve(1);
           });
         });
 
-      const cfgCode = await runStep(
-        'cmake',
-        ['-B', buildDir, '-S', dir, '-G', generator, `-DPICO_PLATFORM=${graph.architecture}`, '-DPICO_BOARD=pico2'],
-        dir
-      );
+      const cfgArgs = [
+        '-B', buildDir,
+        '-S', dir,
+        '-G', generator,
+        `-DPICO_PLATFORM=${graph.architecture}`,
+        '-DPICO_BOARD=pico2',
+        `-DPICO_SDK_PATH=${cmakeSdkPath}`,
+      ];
+      log('info', `[cmake] Configuring with "${generator}" (cwd: ${dir})`);
+      log('info', `[cmake] $ ${formatCmd(cmakeBin, cfgArgs)}`);
+
+      const cfgCode = await runStep('cmake', cmakeBin, cfgArgs, dir);
       if (cfgCode !== 0) {
         const durationMs = Date.now() - startTime;
         const now = new Date().toISOString();
@@ -750,24 +833,37 @@ async function startServer(): Promise<void> {
           status: 'failed',
           durationMs,
           uf2Bytes: 0,
-          logExcerpt: logs.slice(-10).join('\n'),
+          logExcerpt: logs.slice(-20).join('\n'),
           createdAt: now,
         }).run();
-        sendEvent('done', `CMake configuration failed (exit ${cfgCode}).`, { status: 'failed', durationMs, uf2Available: false });
-        res.end();
+        serverLog('ERROR', 'build', `CMake configure failed for ${slug}`, { code: cfgCode, durationMs });
+        sendEvent('done', `CMake configuration failed (exit ${cfgCode}) in ${durationMs}ms.`, {
+          status: 'failed',
+          durationMs,
+          uf2Available: false,
+        });
+        finishResponse();
         return;
       }
 
+      const buildArgs = ['--build', buildDir, '--verbose'];
       log('info', `[build] Compiling RP2350 firmware...`);
-      const buildCode = await runStep('cmake', ['--build', buildDir], dir);
+      log('info', `[build] $ ${formatCmd(cmakeBin, buildArgs)}`);
+      const buildCode = await runStep('build', cmakeBin, buildArgs, dir);
       const durationMs = Date.now() - startTime;
       const now = new Date().toISOString();
 
-      const uf2Files = fs.existsSync(buildDir) ? fs.readdirSync(buildDir).filter((f) => f.endsWith('.uf2')) : [];
+      const buildEntries = fs.existsSync(buildDir) ? fs.readdirSync(buildDir) : [];
+      const uf2Files = buildEntries.filter((f) => f.endsWith('.uf2'));
       const uf2File = uf2Files[0] ? path.join(buildDir, uf2Files[0]) : null;
       const uf2Bytes = uf2File && fs.existsSync(uf2File) ? fs.statSync(uf2File).size : 0;
 
       if (buildCode === 0 && uf2File && uf2Bytes > 0) {
+        const artifacts = buildEntries.filter((f) => /\.(uf2|elf|bin|hex|map)$/.test(f));
+        for (const art of artifacts) {
+          const sz = fs.statSync(path.join(buildDir, art)).size;
+          log('info', `[artifact] build/${art} (${sz} bytes)`);
+        }
         log('info', `[ok] Built ${uf2Files[0]} (${uf2Bytes} bytes)`);
         db.update(projects)
           .set({ lastBuildStatus: 'success', lastBuildAt: now, uf2Path: `/api/projects/${slug}/firmware.uf2` })
@@ -779,9 +875,10 @@ async function startServer(): Promise<void> {
           status: 'success',
           durationMs,
           uf2Bytes,
-          logExcerpt: logs.slice(-10).join('\n'),
+          logExcerpt: logs.slice(-20).join('\n'),
           createdAt: now,
         }).run();
+        serverLog('INFO', 'build', `Build succeeded for ${slug}`, { uf2Bytes, durationMs });
         sendEvent('done', `Build succeeded in ${durationMs}ms (${uf2Bytes} bytes).`, {
           status: 'success',
           durationMs,
@@ -790,6 +887,9 @@ async function startServer(): Promise<void> {
           uf2Url: `/api/projects/${slug}/firmware.uf2`,
         });
       } else {
+        if (buildCode === 0 && (!uf2File || uf2Bytes === 0)) {
+          log('error', '[build] Compiler exited 0 but no non-empty .uf2 artifact was produced in build/.');
+        }
         db.update(projects).set({ lastBuildStatus: 'failed', lastBuildAt: now }).where(eq(projects.slug, slug)).run();
         db.insert(buildHistory).values({
           projectSlug: slug,
@@ -797,17 +897,22 @@ async function startServer(): Promise<void> {
           status: 'failed',
           durationMs,
           uf2Bytes: 0,
-          logExcerpt: logs.slice(-10).join('\n'),
+          logExcerpt: logs.slice(-20).join('\n'),
           createdAt: now,
         }).run();
-        sendEvent('done', `Build failed (exit ${buildCode}).`, { status: 'failed', durationMs, uf2Available: false });
+        serverLog('ERROR', 'build', `Build failed for ${slug}`, { code: buildCode, durationMs });
+        sendEvent('done', `Build failed (exit ${buildCode}) in ${durationMs}ms.`, {
+          status: 'failed',
+          durationMs,
+          uf2Available: false,
+        });
       }
-      res.end();
+      finishResponse();
     } catch (err) {
       serverLog('ERROR', 'build', 'Build threw unexpected error', { slug, error: err instanceof Error ? err.message : String(err) });
       sendEvent('error', err instanceof Error ? err.message : 'Unexpected build error');
       sendEvent('done', 'Build aborted due to error.', { status: 'failed', uf2Available: false });
-      res.end();
+      finishResponse();
     } finally {
       activeBuilds.delete(slug);
     }

@@ -1,0 +1,1019 @@
+{
+  "id": "pico2_dvi_pio_demo",
+  "slug": "pico2_dvi_pio_demo",
+  "name": "pico2_dvi_pio_demo",
+  "description": "HSTX DVI TMDS video output (GP12–GP15) paced by DMA, ADC-driven WS2812 PIO state machine (GP16), and QuadDec encoder (GP2/GP3) feeding Status_Reg edge-detect IRQ.",
+  "architecture": "rp2350-riscv",
+  "sysClockMhz": 150,
+  "updatedAt": "2026-12-22T12:00:00.000Z",
+  "nodes": [
+    {
+      "id": "clk_1",
+      "type": "psocNode",
+      "position": {
+        "x": 16,
+        "y": 16
+      },
+      "data": {
+        "instanceName": "Clock_1",
+        "subtitle": "PLL_SYS",
+        "catalogId": "clock_pll_sys",
+        "category": "System & Clock",
+        "shape": "block",
+        "headerTheme": "blue",
+        "symbolKind": "wave",
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "clk_out",
+            "label": "150 MHz",
+            "side": "right",
+            "signal": "clock"
+          }
+        ],
+        "properties": {
+          "frequencyHz": 150000000,
+          "frequencyLabel": "150 MHz"
+        }
+      }
+    },
+    {
+      "id": "ctrl_1",
+      "type": "psocNode",
+      "position": {
+        "x": 16,
+        "y": 168
+      },
+      "data": {
+        "instanceName": "Control_Reg_1",
+        "subtitle": "Sync Control",
+        "catalogId": "control_reg",
+        "category": "Analog & Digital Glue",
+        "shape": "block",
+        "headerTheme": "green",
+        "symbolKind": "reg",
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "c0",
+            "label": "vsync_en",
+            "side": "right",
+            "signal": "digital"
+          },
+          {
+            "id": "c1",
+            "label": "de_en",
+            "side": "right",
+            "signal": "digital"
+          },
+          {
+            "id": "c2",
+            "label": "dma_trig",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "notes": "Drives HSTX frame sync enable and video DMA trigger"
+        }
+      }
+    },
+    {
+      "id": "dma_video",
+      "type": "psocNode",
+      "position": {
+        "x": 280,
+        "y": 204
+      },
+      "data": {
+        "instanceName": "DMA_Video_0",
+        "subtitle": "Frame Buffer to HSTX",
+        "catalogId": "dma_channel",
+        "category": "Core Peripherals",
+        "shape": "block",
+        "headerTheme": "green",
+        "symbolKind": "dma",
+        "inputs": [
+          {
+            "id": "drq",
+            "label": "drq",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "tr_in",
+            "label": "tr_in",
+            "side": "left",
+            "signal": "digital"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "nrq",
+            "label": "nrq",
+            "side": "right",
+            "signal": "irq"
+          },
+          {
+            "id": "tr_out",
+            "label": "tr_out",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "dmaChannel": 0,
+          "protocol": "32-bit paced transfer"
+        }
+      }
+    },
+    {
+      "id": "hstx_0",
+      "type": "psocNode",
+      "position": {
+        "x": 544,
+        "y": 16
+      },
+      "data": {
+        "instanceName": "HSTX_DVI_0",
+        "subtitle": "TMDS Encoder",
+        "catalogId": "hstx_dvi",
+        "category": "Video & DVI",
+        "shape": "block",
+        "headerTheme": "purple",
+        "symbolKind": "hstx",
+        "inputs": [
+          {
+            "id": "clk",
+            "label": "clk",
+            "side": "left",
+            "signal": "clock"
+          },
+          {
+            "id": "vsync",
+            "label": "vsync",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "de",
+            "label": "de",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "drq",
+            "label": "drq",
+            "side": "left",
+            "signal": "digital"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "tmds_clk",
+            "label": "tmds_clk",
+            "side": "right",
+            "signal": "hstx"
+          },
+          {
+            "id": "tmds_d0",
+            "label": "tmds_d0",
+            "side": "right",
+            "signal": "hstx"
+          },
+          {
+            "id": "tmds_d1",
+            "label": "tmds_d1",
+            "side": "right",
+            "signal": "hstx"
+          },
+          {
+            "id": "tmds_d2",
+            "label": "tmds_d2",
+            "side": "right",
+            "signal": "hstx"
+          }
+        ],
+        "properties": {
+          "protocol": "DVI 640x480@60Hz",
+          "pins": [
+            12,
+            13,
+            14,
+            15
+          ],
+          "frequencyLabel": "25.2 MHz"
+        }
+      }
+    },
+    {
+      "id": "pin_dvi_clk",
+      "type": "psocNode",
+      "position": {
+        "x": 808,
+        "y": 63
+      },
+      "data": {
+        "instanceName": "Pin_DVI_CLK [GP14]",
+        "subtitle": "HSTX2",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "purple",
+        "inputs": [
+          {
+            "id": "in",
+            "label": "",
+            "side": "left",
+            "signal": "hstx"
+          }
+        ],
+        "outputs": [],
+        "properties": {
+          "pin": "GP14",
+          "gpio": 14,
+          "direction": "OUT"
+        }
+      }
+    },
+    {
+      "id": "pin_dvi_d0",
+      "type": "psocNode",
+      "position": {
+        "x": 808,
+        "y": 96
+      },
+      "data": {
+        "instanceName": "Pin_DVI_D0 [GP12]",
+        "subtitle": "HSTX0",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "purple",
+        "inputs": [
+          {
+            "id": "in",
+            "label": "",
+            "side": "left",
+            "signal": "hstx"
+          }
+        ],
+        "outputs": [],
+        "properties": {
+          "pin": "GP12",
+          "gpio": 12,
+          "direction": "OUT"
+        }
+      }
+    },
+    {
+      "id": "pin_dvi_d1",
+      "type": "psocNode",
+      "position": {
+        "x": 808,
+        "y": 129
+      },
+      "data": {
+        "instanceName": "Pin_DVI_D1 [GP13]",
+        "subtitle": "HSTX1",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "purple",
+        "inputs": [
+          {
+            "id": "in",
+            "label": "",
+            "side": "left",
+            "signal": "hstx"
+          }
+        ],
+        "outputs": [],
+        "properties": {
+          "pin": "GP13",
+          "gpio": 13,
+          "direction": "OUT"
+        }
+      }
+    },
+    {
+      "id": "pin_dvi_d2",
+      "type": "psocNode",
+      "position": {
+        "x": 808,
+        "y": 162
+      },
+      "data": {
+        "instanceName": "Pin_DVI_D2 [GP15]",
+        "subtitle": "HSTX3",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "purple",
+        "inputs": [
+          {
+            "id": "in",
+            "label": "",
+            "side": "left",
+            "signal": "hstx"
+          }
+        ],
+        "outputs": [],
+        "properties": {
+          "pin": "GP15",
+          "gpio": 15,
+          "direction": "OUT"
+        }
+      }
+    },
+    {
+      "id": "pin_adc0",
+      "type": "psocNode",
+      "position": {
+        "x": 16,
+        "y": 398
+      },
+      "data": {
+        "instanceName": "Pin_ADC0 [GP26]",
+        "subtitle": "ADC0",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "amber",
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "out",
+            "label": "",
+            "side": "right",
+            "signal": "analog"
+          }
+        ],
+        "properties": {
+          "pin": "GP26",
+          "gpio": 26,
+          "direction": "IN"
+        }
+      }
+    },
+    {
+      "id": "adc_0",
+      "type": "psocNode",
+      "position": {
+        "x": 280,
+        "y": 356
+      },
+      "data": {
+        "instanceName": "ADC_SAR_0",
+        "subtitle": "12-bit 500 ksps",
+        "catalogId": "adc_sar",
+        "category": "Core Peripherals",
+        "shape": "block",
+        "headerTheme": "amber",
+        "symbolKind": "adc",
+        "inputs": [
+          {
+            "id": "ain",
+            "label": "ain",
+            "side": "left",
+            "signal": "analog"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "soc",
+            "label": "soc",
+            "side": "right",
+            "signal": "digital"
+          },
+          {
+            "id": "data",
+            "label": "data",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "gpio": 26,
+          "pin": "GP26",
+          "resolutionBits": 12,
+          "sampleRateKsps": 500
+        }
+      }
+    },
+    {
+      "id": "pio_ws2812",
+      "type": "psocNode",
+      "position": {
+        "x": 544,
+        "y": 332
+      },
+      "data": {
+        "instanceName": "PIO_SM_0",
+        "subtitle": "WS2812",
+        "catalogId": "ws2812_driver",
+        "category": "Protocol Emulation",
+        "shape": "block",
+        "headerTheme": "green",
+        "symbolKind": "ws2812",
+        "inputs": [
+          {
+            "id": "pull",
+            "label": "pull",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "tx",
+            "label": "tx",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "clk",
+            "label": "clk",
+            "side": "left",
+            "signal": "clock"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "out",
+            "label": "out",
+            "side": "right",
+            "signal": "digital"
+          },
+          {
+            "id": "side_set",
+            "label": "side-set",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "pioBlock": "PIO0",
+          "stateMachine": "SM0",
+          "clockDiv": 18.75,
+          "fifoJoin": "TX",
+          "gpio": 16,
+          "pin": "GP16",
+          "frequencyLabel": "800 kHz"
+        },
+        "pioProgram": {
+          "programName": "ws2812",
+          "pioBlock": "PIO0",
+          "stateMachine": "SM0",
+          "clockDiv": 18.75,
+          "fifoJoin": "TX",
+          "sideSetBits": 1,
+          "wrapTarget": 0,
+          "wrap": 3,
+          "instructions": [
+            {
+              "id": "i1",
+              "label": "bitloop",
+              "opcode": "OUT",
+              "operand": "x, 1",
+              "sideSet": 0,
+              "delay": 2,
+              "comment": "Shift next bit"
+            },
+            {
+              "id": "i2",
+              "opcode": "JMP",
+              "operand": "!x do_zero",
+              "sideSet": 1,
+              "delay": 1,
+              "comment": "Branch on bit value"
+            },
+            {
+              "id": "i3",
+              "opcode": "JMP",
+              "operand": "bitloop",
+              "sideSet": 1,
+              "delay": 4,
+              "comment": "T1H pulse"
+            },
+            {
+              "id": "i4",
+              "label": "do_zero",
+              "opcode": "NOP",
+              "operand": "",
+              "sideSet": 0,
+              "delay": 4,
+              "comment": "do_zero low tail"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "pin_ws2812",
+      "type": "psocNode",
+      "position": {
+        "x": 808,
+        "y": 388
+      },
+      "data": {
+        "instanceName": "Pin_WS2812 [GP16]",
+        "subtitle": "NeoPixel",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "green",
+        "inputs": [
+          {
+            "id": "in",
+            "label": "",
+            "side": "left",
+            "signal": "digital"
+          }
+        ],
+        "outputs": [],
+        "properties": {
+          "pin": "GP16",
+          "gpio": 16,
+          "direction": "OUT"
+        }
+      }
+    },
+    {
+      "id": "pin_enca",
+      "type": "psocNode",
+      "position": {
+        "x": 16,
+        "y": 564
+      },
+      "data": {
+        "instanceName": "Pin_EncA [GP2]",
+        "subtitle": "ENC_A",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "green",
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "out",
+            "label": "",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "pin": "GP2",
+          "gpio": 2,
+          "direction": "IN"
+        }
+      }
+    },
+    {
+      "id": "pin_encb",
+      "type": "psocNode",
+      "position": {
+        "x": 16,
+        "y": 598
+      },
+      "data": {
+        "instanceName": "Pin_EncB [GP3]",
+        "subtitle": "ENC_B",
+        "catalogId": "gpio_pin",
+        "category": "Analog & Digital Glue",
+        "shape": "pin",
+        "headerTheme": "green",
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "out",
+            "label": "",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "pin": "GP3",
+          "gpio": 3,
+          "direction": "IN"
+        }
+      }
+    },
+    {
+      "id": "pio_quaddec",
+      "type": "psocNode",
+      "position": {
+        "x": 280,
+        "y": 520
+      },
+      "data": {
+        "instanceName": "PIO_SM_1",
+        "subtitle": "QuadDec",
+        "catalogId": "quad_decoder",
+        "category": "Protocol Emulation",
+        "shape": "block",
+        "headerTheme": "green",
+        "symbolKind": "quaddec",
+        "inputs": [
+          {
+            "id": "quadA",
+            "label": "quadA",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "quadB",
+            "label": "quadB",
+            "side": "left",
+            "signal": "digital"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "count",
+            "label": "count",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "pioBlock": "PIO0",
+          "stateMachine": "SM1",
+          "clockDiv": 1,
+          "fifoJoin": "RX",
+          "gpio": 2,
+          "pin": "GP2"
+        },
+        "pioProgram": {
+          "programName": "quaddec",
+          "pioBlock": "PIO0",
+          "stateMachine": "SM1",
+          "clockDiv": 1,
+          "fifoJoin": "RX",
+          "sideSetBits": 0,
+          "wrapTarget": 0,
+          "wrap": 3,
+          "instructions": [
+            {
+              "id": "q1",
+              "opcode": "IN",
+              "operand": "pins, 2",
+              "delay": 0,
+              "comment": "Sample A/B phase"
+            },
+            {
+              "id": "q2",
+              "opcode": "MOV",
+              "operand": "x, osr",
+              "delay": 0,
+              "comment": "Previous state"
+            },
+            {
+              "id": "q3",
+              "opcode": "PUSH",
+              "operand": "iffull noblock",
+              "delay": 0,
+              "comment": "Push transition"
+            },
+            {
+              "id": "q4",
+              "opcode": "NOP",
+              "operand": "",
+              "delay": 1,
+              "comment": "Debounce settle"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "status_1",
+      "type": "psocNode",
+      "position": {
+        "x": 544,
+        "y": 520
+      },
+      "data": {
+        "instanceName": "Status_Reg_1",
+        "subtitle": "Encoder Status",
+        "catalogId": "status_reg",
+        "category": "Analog & Digital Glue",
+        "shape": "block",
+        "headerTheme": "green",
+        "symbolKind": "reg",
+        "inputs": [
+          {
+            "id": "enc",
+            "label": "enc_in",
+            "side": "left",
+            "signal": "digital"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "s0",
+            "label": "status_0",
+            "side": "right",
+            "signal": "digital"
+          },
+          {
+            "id": "s1",
+            "label": "status_1",
+            "side": "right",
+            "signal": "digital"
+          }
+        ],
+        "properties": {
+          "notes": "Captures Quadrature edge change flags"
+        }
+      }
+    },
+    {
+      "id": "xor_1",
+      "type": "psocNode",
+      "position": {
+        "x": 776,
+        "y": 552
+      },
+      "data": {
+        "instanceName": "XOR_1",
+        "subtitle": "Edge Detect",
+        "catalogId": "gate_xor",
+        "category": "Analog & Digital Glue",
+        "shape": "gate_xor",
+        "headerTheme": "green",
+        "inputs": [
+          {
+            "id": "a",
+            "label": "a",
+            "side": "left",
+            "signal": "digital"
+          },
+          {
+            "id": "b",
+            "label": "b",
+            "side": "left",
+            "signal": "digital"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "out",
+            "label": "out",
+            "side": "right",
+            "signal": "irq"
+          }
+        ],
+        "properties": {}
+      }
+    },
+    {
+      "id": "isr_enc",
+      "type": "psocNode",
+      "position": {
+        "x": 912,
+        "y": 562
+      },
+      "data": {
+        "instanceName": "ISR_Encoder_Change",
+        "subtitle": "IRQ_PIO0_0",
+        "catalogId": "isr_flag",
+        "category": "Analog & Digital Glue",
+        "shape": "isr",
+        "headerTheme": "rose",
+        "inputs": [
+          {
+            "id": "irq",
+            "label": "",
+            "side": "left",
+            "signal": "irq"
+          }
+        ],
+        "outputs": [],
+        "properties": {
+          "interruptPriority": 1
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "clk_1",
+      "sourceHandle": "clk_out",
+      "target": "hstx_0",
+      "targetHandle": "clk",
+      "type": "orthogonal",
+      "data": {
+        "signal": "clock"
+      }
+    },
+    {
+      "id": "e2",
+      "source": "clk_1",
+      "sourceHandle": "clk_out",
+      "target": "pio_ws2812",
+      "targetHandle": "clk",
+      "type": "orthogonal",
+      "data": {
+        "signal": "clock"
+      }
+    },
+    {
+      "id": "e3",
+      "source": "ctrl_1",
+      "sourceHandle": "c0",
+      "target": "hstx_0",
+      "targetHandle": "vsync",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e4",
+      "source": "ctrl_1",
+      "sourceHandle": "c1",
+      "target": "hstx_0",
+      "targetHandle": "de",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e5",
+      "source": "ctrl_1",
+      "sourceHandle": "c2",
+      "target": "dma_video",
+      "targetHandle": "drq",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e6",
+      "source": "dma_video",
+      "sourceHandle": "tr_out",
+      "target": "hstx_0",
+      "targetHandle": "drq",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e7",
+      "source": "hstx_0",
+      "sourceHandle": "tmds_clk",
+      "target": "pin_dvi_clk",
+      "targetHandle": "in",
+      "type": "orthogonal",
+      "data": {
+        "signal": "hstx"
+      }
+    },
+    {
+      "id": "e8",
+      "source": "hstx_0",
+      "sourceHandle": "tmds_d0",
+      "target": "pin_dvi_d0",
+      "targetHandle": "in",
+      "type": "orthogonal",
+      "data": {
+        "signal": "hstx"
+      }
+    },
+    {
+      "id": "e9",
+      "source": "hstx_0",
+      "sourceHandle": "tmds_d1",
+      "target": "pin_dvi_d1",
+      "targetHandle": "in",
+      "type": "orthogonal",
+      "data": {
+        "signal": "hstx"
+      }
+    },
+    {
+      "id": "e10",
+      "source": "hstx_0",
+      "sourceHandle": "tmds_d2",
+      "target": "pin_dvi_d2",
+      "targetHandle": "in",
+      "type": "orthogonal",
+      "data": {
+        "signal": "hstx"
+      }
+    },
+    {
+      "id": "e11",
+      "source": "pin_adc0",
+      "sourceHandle": "out",
+      "target": "adc_0",
+      "targetHandle": "ain",
+      "type": "orthogonal",
+      "data": {
+        "signal": "analog"
+      }
+    },
+    {
+      "id": "e12",
+      "source": "adc_0",
+      "sourceHandle": "soc",
+      "target": "pio_ws2812",
+      "targetHandle": "pull",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e13",
+      "source": "adc_0",
+      "sourceHandle": "data",
+      "target": "pio_ws2812",
+      "targetHandle": "tx",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e14",
+      "source": "pio_ws2812",
+      "sourceHandle": "out",
+      "target": "pin_ws2812",
+      "targetHandle": "in",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e15",
+      "source": "pin_enca",
+      "sourceHandle": "out",
+      "target": "pio_quaddec",
+      "targetHandle": "quadA",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e16",
+      "source": "pin_encb",
+      "sourceHandle": "out",
+      "target": "pio_quaddec",
+      "targetHandle": "quadB",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e17",
+      "source": "pio_quaddec",
+      "sourceHandle": "count",
+      "target": "status_1",
+      "targetHandle": "enc",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e18",
+      "source": "status_1",
+      "sourceHandle": "s0",
+      "target": "xor_1",
+      "targetHandle": "a",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e19",
+      "source": "status_1",
+      "sourceHandle": "s1",
+      "target": "xor_1",
+      "targetHandle": "b",
+      "type": "orthogonal",
+      "data": {
+        "signal": "digital"
+      }
+    },
+    {
+      "id": "e20",
+      "source": "xor_1",
+      "sourceHandle": "out",
+      "target": "isr_enc",
+      "targetHandle": "irq",
+      "type": "orthogonal",
+      "data": {
+        "signal": "irq"
+      }
+    }
+  ]
+}

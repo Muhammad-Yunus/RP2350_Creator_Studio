@@ -1,0 +1,27 @@
+; RP2350 Creator Studio — Pico SDK 2.x PIO Program
+; Block: PIO0 / SM1 | Side-set: 0b | Max delay: 31
+.program quaddec
+
+.wrap_target
+    in pins, 2                   ; Sample A/B phase
+    mov x, osr                   ; Previous state
+    push iffull noblock          ; Push transition
+    nop [1]                      ; Debounce settle
+.wrap
+
+% c-sdk {
+#include "hardware/pio.h"
+#include "hardware/clocks.h"
+static inline void quaddec_program_init(PIO pio, uint sm, uint offset, uint pin_base, float clkdiv) {
+    pio_sm_config c = quaddec_program_get_default_config(offset);
+    for (uint i = 0; i < 2u; ++i) {
+        pio_gpio_init(pio, pin_base + i);
+    }
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_base, 2u, false);
+    sm_config_set_in_pins(&c, pin_base);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+    sm_config_set_clkdiv(&c, clkdiv);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

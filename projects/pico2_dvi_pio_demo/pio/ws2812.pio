@@ -1,0 +1,32 @@
+; RP2350 Creator Studio — Pico SDK 2.x PIO Program
+; Block: PIO0 / SM0 | Side-set: 1b | Max delay: 15
+.program ws2812
+.side_set 1
+
+.wrap_target
+bitloop:
+    out x, 1 side 0 [2]          ; Shift next bit
+    jmp !x do_zero side 1 [1]    ; Branch on bit value
+    jmp bitloop side 1 [4]       ; T1H pulse
+do_zero:
+    nop side 0 [4]               ; do_zero low tail
+.wrap
+
+% c-sdk {
+#include "hardware/pio.h"
+#include "hardware/clocks.h"
+static inline void ws2812_program_init(PIO pio, uint sm, uint offset, uint pin_base, float clkdiv) {
+    pio_sm_config c = ws2812_program_get_default_config(offset);
+    for (uint i = 0; i < 1u; ++i) {
+        pio_gpio_init(pio, pin_base + i);
+    }
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_base, 1u, true);
+    sm_config_set_sideset_pins(&c, pin_base);
+    sm_config_set_out_pins(&c, pin_base, 1);
+    sm_config_set_out_shift(&c, false, true, 24);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv(&c, clkdiv);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

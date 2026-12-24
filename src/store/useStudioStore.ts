@@ -306,7 +306,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   addSystemLog: (level, text, source = 'studio') =>
     set((s) => ({
-      systemLogs: [...s.systemLogs.slice(-400), { id: makeId('log'), ts: nowTime(), level, source, text }],
+      systemLogs: [...s.systemLogs.slice(-1000), { id: makeId('log'), ts: nowTime(), level, source, text }],
     })),
 
   addSerialLine: (level, text, source = 'serial') =>
@@ -919,41 +919,58 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let sawDone = false;
+
+      const processEvent = (rawEvt: string) => {
+        const line = rawEvt.split(/\r?\n/).find((l) => l.startsWith('data: '));
+        if (!line) return;
+        try {
+          const payload = JSON.parse(line.slice(6)) as {
+            type: string;
+            message: string;
+            status?: string;
+            uf2Available?: boolean;
+          };
+          if (payload.type === 'done') {
+            sawDone = true;
+            const lvl = payload.status === 'success' ? 'success' : 'error';
+            get().addSystemLog(lvl, payload.message, 'build');
+            set({
+              lastBuildStatus: payload.status || 'unknown',
+              uf2Available: Boolean(payload.uf2Available),
+            });
+          } else if (payload.type === 'warn' || payload.type === 'stderr') {
+            get().addSystemLog('warn', payload.message, 'build');
+          } else if (payload.type === 'error') {
+            get().addSystemLog('error', payload.message, 'build');
+          } else {
+            get().addSystemLog('info', payload.message, 'build');
+          }
+        } catch (parseErr) {
+          get().addSystemLog('warn', `Malformed build event: ${String(parseErr)}`, 'build');
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
+        const events = buffer.split(/\r?\n\r?\n/);
         buffer = events.pop() || '';
         for (const rawEvt of events) {
-          const line = rawEvt.split('\n').find((l) => l.startsWith('data: '));
-          if (!line) continue;
-          try {
-            const payload = JSON.parse(line.slice(6)) as {
-              type: string;
-              message: string;
-              status?: string;
-              uf2Available?: boolean;
-            };
-            if (payload.type === 'done') {
-              const lvl = payload.status === 'success' ? 'success' : 'error';
-              get().addSystemLog(lvl, payload.message, 'build');
-              set({
-                lastBuildStatus: payload.status || 'unknown',
-                uf2Available: Boolean(payload.uf2Available),
-              });
-            } else if (payload.type === 'warn' || payload.type === 'stderr') {
-              get().addSystemLog('warn', payload.message, 'build');
-            } else if (payload.type === 'error') {
-              get().addSystemLog('error', payload.message, 'build');
-            } else {
-              get().addSystemLog('info', payload.message, 'build');
-            }
-          } catch (parseErr) {
-            get().addSystemLog('warn', `Malformed build event: ${String(parseErr)}`, 'build');
-          }
+          processEvent(rawEvt);
         }
+      }
+
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const rawEvt of buffer.split(/\r?\n\r?\n/)) {
+          if (rawEvt.trim()) processEvent(rawEvt);
+        }
+      }
+
+      if (!sawDone) {
+        get().addSystemLog('error', 'Build stream ended unexpectedly before completion event.', 'build');
       }
 
       await get().refreshProjects();
