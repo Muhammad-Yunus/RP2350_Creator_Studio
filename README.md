@@ -27,13 +27,17 @@
 ### Schematic Workspace & Interactive Pico 2 Pinout Configurator
 ![RP2350 Creator Studio — Schematic Overview](docs/schematic-overview.png)
 
-<p align="center">
-  <strong>Split View (Schematic + Generated Pico SDK 2.x C Code)</strong>
-</p>
-
-![RP2350 Creator Studio — Split Code View](docs/split-code-view.png)
-
 <table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/split-code-view.png" alt="Split View — Schematic and Generated Code" width="100%" /><br />
+      <sub><b>Split View</b> — Live schematic alongside generated Pico SDK 2.x C firmware</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/code-viewer.png" alt="Code Viewer — Generated Pico SDK 2.x Files" width="100%" /><br />
+      <sub><b>Code Viewer</b> — CodeMirror 6 viewer for <code>main.c</code>, headers, <code>CMakeLists.txt</code> &amp; <code>.pio</code></sub>
+    </td>
+  </tr>
   <tr>
     <td align="center" width="50%">
       <img src="docs/visual-pio-studio.png" alt="Visual PIO Studio" width="100%" /><br />
@@ -65,6 +69,7 @@
 ```text
 rp2350-creator-studio/
 ├── docs/                          # README screenshots & documentation assets
+│   ├── code-viewer.png
 │   ├── presets-gallery.png
 │   ├── schematic-overview.png
 │   ├── split-code-view.png
