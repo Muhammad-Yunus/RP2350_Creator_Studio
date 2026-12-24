@@ -94,7 +94,7 @@ function Invoke-Logged {
         $ErrorActionPreference = $prevPref
         if ($code -ne 0) {
             Log-Err "$Description failed (exit code $code). See log: $LogFile"
-            Get-Content -Path $LogFile -Tail 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+            Get-Content -Path $LogFile -Tail 60 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
             return $false
         }
         return $true
@@ -138,7 +138,7 @@ function Install-Package {
 }
 
 # ----------------------------- Environment Checks -----------------------------
-Log-Section 'RP2350 Creator Studio — Windows Installer'
+Log-Section 'RP2350 Creator Studio - Windows Installer'
 $OsInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 $OsName = if ($OsInfo) { "$($OsInfo.Caption) ($($OsInfo.Version))" } else { 'Windows' }
 Log-Info "OS: $OsName | Arch: $env:PROCESSOR_ARCHITECTURE | PowerShell: $($PSVersionTable.PSVersion)"
@@ -344,7 +344,16 @@ if ($SkipSdk) {
     Add-Summary 'Pico SDK 2.x' 'SKIP' '-SkipSdk'
 } elseif (Test-Path $SdkVersionFile) {
     $content = Get-Content -Path $SdkVersionFile -Raw
-    $sdkVer = if ($content -match 'PICO_SDK_VERSION_STRING\s+"([^"]+)"') { $Matches[1] } else { 'unknown' }
+    $maj = if ($content -match 'set\(PICO_SDK_VERSION_MAJOR\s+(\d+)\)') { $Matches[1] } else { '' }
+    $min = if ($content -match 'set\(PICO_SDK_VERSION_MINOR\s+(\d+)\)') { $Matches[1] } else { '' }
+    $rev = if ($content -match 'set\(PICO_SDK_VERSION_REVISION\s+(\d+)\)') { $Matches[1] } else { '' }
+    $sdkVer = if ($maj -ne '' -and $min -ne '' -and $rev -ne '') {
+        "$maj.$min.$rev"
+    } elseif ($content -match 'PICO_SDK_VERSION_STRING\s+"([0-9][^"]+)"') {
+        $Matches[1]
+    } else {
+        'unknown'
+    }
     Log-Skip "Pico SDK $sdkVer already exists at $SdkDir"
     if (-not $DryRun) {
         [Environment]::SetEnvironmentVariable('PICO_SDK_PATH', $SdkDir, 'User')
