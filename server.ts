@@ -1060,6 +1060,50 @@ async function startServer(): Promise<void> {
   });
 
   // Attempt picotool flashing in BOOTSEL mode
+  function findBootselDrive(): string | null {
+    const candidates: string[] = [];
+    if (process.platform === 'win32') {
+      for (let code = 68; code <= 90; code++) {
+        // D:\ through Z:\
+        candidates.push(`${String.fromCharCode(code)}:\\`);
+      }
+    } else if (process.platform === 'darwin') {
+      const volRoot = '/Volumes';
+      if (fs.existsSync(volRoot)) {
+        for (const entry of fs.readdirSync(volRoot)) {
+          candidates.push(path.join(volRoot, entry));
+        }
+      }
+    } else {
+      const user = os.userInfo().username;
+      const roots = [`/media/${user}`, `/run/media/${user}`, '/media', '/mnt'];
+      for (const root of roots) {
+        if (!fs.existsSync(root)) continue;
+        try {
+          for (const entry of fs.readdirSync(root)) {
+            candidates.push(path.join(root, entry));
+          }
+        } catch {
+          // ignore unreadable mount root
+        }
+      }
+    }
+
+    for (const dirPath of candidates) {
+      const infoPath = path.join(dirPath, 'INFO_UF2.TXT');
+      try {
+        if (!fs.existsSync(infoPath)) continue;
+        const text = fs.readFileSync(infoPath, 'utf8');
+        if (/RP2350|RPI-RP2|Pico|UF2 Bootloader/i.test(text)) {
+          return dirPath;
+        }
+      } catch {
+        // ignore unready/unreadable drives
+      }
+    }
+    return null;
+  }
+
   app.post('/api/projects/:slug/flash', async (req, res) => {
     const slug = req.params.slug;
     const dir = resolveProjectDir(slug);
@@ -1067,35 +1111,69 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: 'Invalid project slug' });
       return;
     }
-    const toolchain = await detectToolchain();
-    if (!toolchain.picotool.installed) {
-      res.status(503).json({
-        ok: false,
-        error: 'picotool is not installed on the server host. Export the ZIP, build locally with Pico SDK 2.x, then flash via picotool or BOOTSEL mass storage.',
-      });
-      return;
-    }
     const buildDir = path.join(dir, 'build');
     const uf2Files = fs.existsSync(buildDir) ? fs.readdirSync(buildDir).filter((f) => f.endsWith('.uf2')) : [];
     if (uf2Files.length === 0) {
-      res.status(404).json({ ok: false, error: 'No compiled .uf2 firmware available on disk to flash.' });
+      res.status(404).json({ ok: false, error: 'No compiled .uf2 firmware available. Click Build first.' });
       return;
     }
-    const uf2Path = path.resolve(buildDir, path.basename(uf2Files[0]));
+    const uf2Name = path.basename(uf2Files[0]);
+    const uf2Path = path.resolve(buildDir, uf2Name);
     if (!uf2Path.startsWith(buildDir + path.sep)) {
       res.status(403).json({ ok: false, error: 'Invalid firmware path' });
       return;
     }
-    try {
-      const picotoolBin = toolchain.picotool.path || 'picotool';
-      const { stdout, stderr } = await execFileAsync(picotoolBin, ['load', '-f', uf2Path], { timeout: 15000 });
-      res.json({ ok: true, output: `${stdout}\n${stderr}`.trim() });
-    } catch (err) {
-      res.status(500).json({
-        ok: false,
-        error: err instanceof Error ? err.message : 'picotool flash failed (verify Pico 2 is connected in BOOTSEL mode).',
-      });
+
+    const toolchain = await detectToolchain();
+    let picotoolErr: string | null = null;
+
+    if (toolchain.picotool.installed) {
+      try {
+        const picotoolBin = toolchain.picotool.path || 'picotool';
+        const { stdout, stderr } = await execFileAsync(picotoolBin, ['load', '-f', '-x', uf2Path], { timeout: 20000 });
+        const output = `${stdout}\n${stderr}`.trim() || `Loaded ${uf2Name} and rebooted RP2350.`;
+        res.json({ ok: true, method: 'picotool', output });
+        return;
+      } catch (err) {
+        picotoolErr = err instanceof Error ? err.message : 'picotool flash failed.';
+      }
     }
+
+    // Automatic fallback: copy directly to a mounted RP2350 / RPI-RP2 BOOTSEL USB drive (no Zadig driver needed)
+    const bootselDrive = findBootselDrive();
+    if (bootselDrive) {
+      try {
+        const destPath = path.join(bootselDrive, uf2Name);
+        fs.copyFileSync(uf2Path, destPath);
+        res.json({
+          ok: true,
+          method: 'bootsel',
+          target: bootselDrive,
+          output: `Copied ${uf2Name} directly to ${bootselDrive}. Pico 2 is flashing & rebooting.`,
+        });
+        return;
+      } catch (err) {
+        const copyMsg = err instanceof Error ? err.message : 'Failed to copy .uf2 to BOOTSEL drive.';
+        res.status(500).json({
+          ok: false,
+          error: `Detected BOOTSEL drive ${bootselDrive}, but copy failed: ${copyMsg}`,
+        });
+        return;
+      }
+    }
+
+    if (!toolchain.picotool.installed) {
+      res.status(503).json({
+        ok: false,
+        error: 'No RP2350 BOOTSEL drive detected and picotool is not installed on the server host. Hold BOOTSEL while plugging in Pico 2, or download .uf2 from the Flash menu.',
+      });
+      return;
+    }
+
+    res.status(500).json({
+      ok: false,
+      error: `Direct flash failed (${picotoolErr || 'no device found'}). Hold BOOTSEL while plugging in Pico 2 so the RP2350 drive mounts (auto-copy needs no Zadig driver), or install WinUSB via Zadig for picotool.`,
+    });
   });
 
   // Real binary .zip archive export of the Pico SDK 2.x project

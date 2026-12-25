@@ -1145,9 +1145,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       const res = await fetch(`/api/projects/${encodeURIComponent(s.projectSlug)}/flash`, {
         method: 'POST',
       });
-      const data = (await res.json()) as { ok?: boolean; output?: string; error?: string };
+      const data = (await res.json()) as { ok?: boolean; method?: string; target?: string; output?: string; error?: string };
       if (!res.ok || !data.ok) {
         s.addSystemLog('error', data.error || `Flash failed (HTTP ${res.status}).`, 'flash');
+      } else if (data.method === 'bootsel') {
+        s.addSystemLog('success', `Flashed via BOOTSEL (${data.target || 'USB drive'}): ${data.output || 'Complete'}`, 'flash');
       } else {
         s.addSystemLog('success', `Flashed via picotool: ${data.output || 'Complete'}`, 'flash');
       }

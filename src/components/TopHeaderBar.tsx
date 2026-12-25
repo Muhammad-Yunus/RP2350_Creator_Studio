@@ -99,17 +99,15 @@ export function TopHeaderBar() {
     setOpenMenu(null);
   };
 
-  const handleFlashOrDownload = () => {
-    if (uf2Available) {
-      const url = `/api/projects/${encodeURIComponent(projectSlug)}/firmware.uf2`;
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${projectSlug}.uf2`;
-      a.click();
-      addSystemLog('info', `Downloaded compiled firmware: ${projectSlug}.uf2`, 'flash');
-    } else {
-      void runFlash();
-    }
+  const handleDownloadUf2 = () => {
+    if (!uf2Available || !projectSlug) return;
+    const url = `/api/projects/${encodeURIComponent(projectSlug)}/firmware.uf2`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectSlug}.uf2`;
+    a.click();
+    addSystemLog('info', `Downloaded compiled firmware: ${projectSlug}.uf2`, 'flash');
+    setOpenMenu(null);
   };
 
   return (
@@ -396,16 +394,46 @@ export function TopHeaderBar() {
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={isFlashing || !projectSlug}
-          onClick={handleFlashOrDownload}
-          className="h-[28px] flex items-center gap-1.5 px-3 bg-white text-slate-800 hover:bg-slate-100 text-[11.5px] font-semibold rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-          title={uf2Available ? 'Download compiled .uf2 artifact' : 'Flash compiled .uf2 via host picotool'}
-        >
-          <Zap className="w-3.5 h-3.5 text-[#C51A4A]" />
-          <span>{isFlashing ? 'Flashing...' : uf2Available ? 'Download UF2' : 'Flash'}</span>
-        </button>
+        <div className="relative h-[28px] flex items-center bg-white text-slate-800 rounded-[6px] overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.12)]">
+          <button
+            type="button"
+            disabled={isFlashing || !projectSlug}
+            onClick={() => void runFlash()}
+            className="h-full flex items-center gap-1.5 px-3 text-[11.5px] font-semibold hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            title="Flash compiled .uf2 directly to Pico 2 (picotool or auto BOOTSEL drive)"
+          >
+            <Zap className="w-3.5 h-3.5 text-[#C51A4A]" />
+            <span>{isFlashing ? 'Flashing...' : 'Flash'}</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Flash options"
+            onClick={() => setOpenMenu(openMenu === 'flash' ? null : 'flash')}
+            className="h-full flex items-center justify-center px-1.5 border-l border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+          {openMenu === 'flash' && (
+            <div className="fixed right-20 top-14 w-56 bg-white text-slate-800 border border-slate-200 rounded-[6px] shadow-lg py-1 z-50 text-[12px]">
+              <button
+                type="button"
+                disabled={isFlashing || !projectSlug}
+                onClick={() => { void runFlash(); setOpenMenu(null); }}
+                className="w-full text-left px-3 py-1.5 hover:bg-[#FCE7ED] flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#C51A4A]" /> Flash Pico 2
+              </button>
+              <button
+                type="button"
+                disabled={!uf2Available || !projectSlug}
+                onClick={handleDownloadUf2}
+                className="w-full text-left px-3 py-1.5 hover:bg-[#FCE7ED] flex items-center gap-2 cursor-pointer disabled:opacity-40"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" /> Download .uf2
+              </button>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
