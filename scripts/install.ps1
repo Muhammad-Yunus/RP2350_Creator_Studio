@@ -555,6 +555,54 @@ if ($SkipPicotool) {
     }
 }
 
+# ----------------------------- 6b. pioasm (pico-sdk-tools) --------------------
+Log-Info 'Checking for prebuilt pioasm (avoids requiring a host C++ compiler during CMake builds)...'
+$pioToolsDest = Join-Path $ToolsDir 'pico-sdk-tools'
+$existingPioasm = Get-ChildItem -Path $ToolsDir -Filter 'pioasm.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+$pathPioasm = if (Test-Command 'pioasm') { (Get-Command 'pioasm' -ErrorAction SilentlyContinue).Source } else { $null }
+
+try {
+    $pioasmExePath = if ($pathPioasm) {
+        Log-Skip "pioasm already on PATH ($pathPioasm)"
+        $pathPioasm
+    } elseif ($existingPioasm) {
+        Log-Skip "Found existing pioasm at $($existingPioasm.FullName)"
+        $existingPioasm.FullName
+    } else {
+        Install-PicoSdkToolZip -Label 'pico-sdk-tools (pioasm)' -AssetRegex '^pico-sdk-tools-.*-x64-win\.zip$' -DestDir $pioToolsDest -ExeNames @('pioasm.exe')
+    }
+
+    if ($pioasmExePath) {
+        $pioBinDir = Split-Path -Parent $pioasmExePath
+        Add-UserPathEntry $pioBinDir
+
+        $pioCfg = $null
+        $searchRoots = @($pioBinDir, (Split-Path -Parent $pioBinDir), $pioToolsDest) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+        foreach ($sr in $searchRoots) {
+            $found = Get-ChildItem -Path $sr -Filter 'pioasmConfig.cmake' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $pioCfg = $found.FullName; break }
+        }
+        if ($pioCfg) {
+            $pioCfgDir = Split-Path -Parent $pioCfg
+            [Environment]::SetEnvironmentVariable('pioasm_DIR', $pioCfgDir, 'User')
+            $env:pioasm_DIR = $pioCfgDir
+            Log-Ok "Set pioasm_DIR=$pioCfgDir"
+            Add-ActionSummary 'pioasm' "prebuilt ($pioCfgDir)"
+        } else {
+            Log-Ok "pioasm ready at $pioBinDir"
+            Add-ActionSummary 'pioasm' "prebuilt ($pioBinDir)"
+        }
+    } elseif ($DryRun) {
+        Add-Summary 'pioasm' 'DRY-RUN' 'pico-sdk-tools pioasm'
+    } else {
+        Log-Warn 'Prebuilt pioasm not installed. Building .pio firmware will require a host C++ compiler (MSVC/MinGW) unless pico-sdk-tools is installed.'
+        Add-Summary 'pioasm' 'WARN' 'download failed'
+    }
+} catch {
+    Log-Warn "Could not install prebuilt pioasm automatically: $($_.Exception.Message)"
+    Add-Summary 'pioasm' 'WARN' 'manual install needed'
+}
+
 # ----------------------------- 7. Readiness Gate ------------------------------
 Log-Section '7. Pre-Install Readiness Gate'
 if (-not $RequiredOk) {

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -200,6 +201,77 @@ async function probeBinary(cmd: string, versionArg = '--version'): Promise<{ ins
   } catch {
     return { installed: false, version: null, path: null };
   }
+}
+
+function findFileRecursive(rootDir: string, targetNames: string[], maxDepth = 5): string | null {
+  if (!fs.existsSync(rootDir) || maxDepth < 0) return null;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const lowerTargets = new Set(targetNames.map((n) => n.toLowerCase()));
+  for (const entry of entries) {
+    if (entry.isFile() && lowerTargets.has(entry.name.toLowerCase())) {
+      return path.join(rootDir, entry.name);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      const hit = findFileRecursive(path.join(rootDir, entry.name), targetNames, maxDepth - 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+async function findPioasmOnHost(): Promise<{ exePath: string | null; configDir: string | null }> {
+  const exeNames = process.platform === 'win32' ? ['pioasm.exe'] : ['pioasm'];
+  let exePath: string | null = null;
+  let configDir: string | null = null;
+
+  const envDir = process.env.pioasm_DIR || process.env.PIOASM_DIR;
+  if (envDir && fs.existsSync(envDir)) {
+    const cfg = fs.existsSync(path.join(envDir, 'pioasmConfig.cmake'))
+      ? path.join(envDir, 'pioasmConfig.cmake')
+      : findFileRecursive(envDir, ['pioasmConfig.cmake'], 2);
+    if (cfg) configDir = path.dirname(cfg);
+    exePath = findFileRecursive(envDir, exeNames, 2) || findFileRecursive(path.dirname(envDir), exeNames, 3);
+  }
+
+  if (!exePath) {
+    const pathProbe = await probeBinary('pioasm', '-h');
+    if (pathProbe.installed && pathProbe.path) {
+      exePath = pathProbe.path;
+      if (!configDir) {
+        const binDir = path.dirname(exePath);
+        const parentDir = path.dirname(binDir);
+        const cfg =
+          findFileRecursive(binDir, ['pioasmConfig.cmake'], 2) ||
+          findFileRecursive(parentDir, ['pioasmConfig.cmake'], 3);
+        if (cfg) configDir = path.dirname(cfg);
+      }
+    }
+  }
+
+  const searchRoots = [
+    path.join(os.homedir(), 'pico-sdk-tools'),
+    path.join(os.homedir(), '.pico-sdk', 'tools'),
+  ];
+  for (const root of searchRoots) {
+    if (!fs.existsSync(root)) continue;
+    if (!exePath) {
+      exePath = findFileRecursive(root, exeNames, 5);
+    }
+    if (!configDir) {
+      const cfg = findFileRecursive(root, ['pioasmConfig.cmake'], 5);
+      if (cfg) configDir = path.dirname(cfg);
+    }
+    if (exePath && configDir) break;
+  }
+
+  return { exePath, configDir };
 }
 
 async function detectToolchain(): Promise<ToolchainStatus & { writableProjects: boolean; sdkVersion: string | null }> {
@@ -718,6 +790,14 @@ async function startServer(): Promise<void> {
           : `[toolchain] PICO_SDK_PATH: NOT FOUND (${toolchain.picoSdkPath || 'unset'})`
       );
       log('info', `[toolchain] ${formatTool('picotool', toolchain.picotool)}`);
+      const pioasmInfo = await findPioasmOnHost();
+      if (pioasmInfo.configDir) {
+        log('info', `[toolchain] pioasm: OK (prebuilt @ ${pioasmInfo.exePath || pioasmInfo.configDir}, pioasm_DIR=${pioasmInfo.configDir})`);
+      } else if (pioasmInfo.exePath) {
+        log('info', `[toolchain] pioasm: OK (${pioasmInfo.exePath})`);
+      } else {
+        log('info', `[toolchain] pioasm: not found (Pico SDK will compile pioasm from source; requires host C++ compiler)`);
+      }
 
       const buildDir = path.join(dir, 'build');
       fs.mkdirSync(buildDir, { recursive: true });
@@ -767,6 +847,14 @@ async function startServer(): Promise<void> {
         ...process.env,
         PICO_SDK_PATH: toolchain.picoSdkPath || process.env.PICO_SDK_PATH,
       };
+      if (pioasmInfo.exePath) {
+        const pioDir = path.dirname(pioasmInfo.exePath);
+        const pathKey = Object.keys(childEnv).find((k) => k.toLowerCase() === 'path') || 'PATH';
+        childEnv[pathKey] = childEnv[pathKey] ? `${pioDir}${path.delimiter}${childEnv[pathKey]}` : pioDir;
+      }
+      if (pioasmInfo.configDir) {
+        childEnv.pioasm_DIR = pioasmInfo.configDir;
+      }
       const formatCmd = (cmd: string, args: string[]) =>
         [cmd, ...args].map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ');
 
@@ -828,6 +916,19 @@ async function startServer(): Promise<void> {
         '-DPICO_BOARD=pico2',
         `-DPICO_SDK_PATH=${cmakeSdkPath}`,
       ];
+      if (pioasmInfo.configDir) {
+        const cmakePioasmDir = pioasmInfo.configDir.replace(/\\/g, '/');
+        cfgArgs.push(`-Dpioasm_DIR=${cmakePioasmDir}`);
+        // Clear any stale failed source-build pioasm cache so CMake uses the prebuilt package cleanly.
+        const stalePioasmBuild = path.join(buildDir, 'pioasm');
+        if (fs.existsSync(stalePioasmBuild)) {
+          const cacheFile = path.join(buildDir, 'CMakeCache.txt');
+          const cacheText = fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile, 'utf8') : '';
+          if (!cacheText.includes(cmakePioasmDir)) {
+            fs.rmSync(stalePioasmBuild, { recursive: true, force: true });
+          }
+        }
+      }
       log('info', `[cmake] Configuring with "${generator}" (cwd: ${dir})`);
       log('info', `[cmake] $ ${formatCmd(cmakeBin, cfgArgs)}`);
 
@@ -898,6 +999,11 @@ async function startServer(): Promise<void> {
       } else {
         if (buildCode === 0 && (!uf2File || uf2Bytes === 0)) {
           log('error', '[build] Compiler exited 0 but no non-empty .uf2 artifact was produced in build/.');
+        } else if (logs.some((l) => l.includes('No CMAKE_CXX_COMPILER')) && logs.some((l) => l.includes('pioasm'))) {
+          log(
+            'error',
+            '[hint] Pico SDK tried to build pioasm from source because prebuilt pioasm was not found and no host C++ compiler (MSVC/MinGW g++) is installed. Re-run scripts/install.ps1 to install prebuilt pioasm from pico-sdk-tools (sets pioasm_DIR automatically).'
+          );
         }
         db.update(projects).set({ lastBuildStatus: 'failed', lastBuildAt: now }).where(eq(projects.slug, slug)).run();
         db.insert(buildHistory).values({
