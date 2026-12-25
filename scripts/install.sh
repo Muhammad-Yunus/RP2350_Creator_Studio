@@ -432,6 +432,9 @@ ensure_embedded_compilers() {
   if [[ "$SKIP_RISCV" -eq 1 ]]; then
     log_skip "RISC-V Hazard3 toolchain skipped via --skip-riscv"
     record_summary "RISC-V GCC" "SKIP" "--skip-riscv"
+  elif command -v riscv32-pico-elf-gcc >/dev/null 2>&1; then
+    log_skip "riscv32-pico-elf-gcc already installed ($(riscv32-pico-elf-gcc -dumpversion 2>/dev/null || echo ok))"
+    record_summary "RISC-V GCC" "SKIP" "v$(riscv32-pico-elf-gcc -dumpversion 2>/dev/null || echo ok)"
   elif command -v riscv32-unknown-elf-gcc >/dev/null 2>&1; then
     log_skip "riscv32-unknown-elf-gcc already installed ($(riscv32-unknown-elf-gcc -dumpversion 2>/dev/null || echo ok))"
     record_summary "RISC-V GCC" "SKIP" "v$(riscv32-unknown-elf-gcc -dumpversion 2>/dev/null || echo ok)"

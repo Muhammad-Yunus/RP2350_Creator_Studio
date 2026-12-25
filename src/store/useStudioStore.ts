@@ -179,7 +179,7 @@ interface StudioState {
   saveCurrentProject: () => Promise<boolean>;
   createNewProject: (params: { slug: string; name: string; description?: string; presetId?: string; architecture?: ArchitectureTarget }) => Promise<{ ok: boolean; error?: string }>;
   deleteProject: (slug: string) => Promise<{ ok: boolean; error?: string }>;
-  loadPresetIntoProject: (preset: PresetRecord) => void;
+  loadPresetIntoProject: (preset: PresetRecord) => Promise<void>;
   runBuild: () => Promise<void>;
   runFlash: () => Promise<void>;
 }
@@ -865,26 +865,57 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  loadPresetIntoProject: (preset) => {
+  loadPresetIntoProject: async (preset) => {
     const s = get();
+    const targetSlug = preset.graph.slug;
+    const existsOnDisk = s.projectsList.some((p) => p.slug === targetSlug);
+
+    if (existsOnDisk) {
+      await get().loadProjectBySlug(targetSlug);
+      set({ workspaceMode: 'schematic' });
+      return;
+    }
+
+    const created = await get().createNewProject({
+      slug: targetSlug,
+      name: preset.name,
+      description: preset.description,
+      architecture: preset.architecture,
+      presetId: preset.id,
+    });
+    if (created.ok) {
+      set({ workspaceMode: 'schematic' });
+      return;
+    }
+
+    // Fallback when disk persistence is unavailable: still update ALL project metadata & clear stale build/disk state.
     const cloned = structuredClone(preset.graph);
     const analysis = analyzeSchematic(cloned);
     const firstPio = cloned.nodes.find((n) => n.data.pioProgram)?.id || null;
     set({
       historyPast: pushUndo(s),
       historyFuture: [],
+      projectSlug: cloned.slug,
+      projectName: cloned.name,
+      projectDescription: cloned.description,
       architecture: cloned.architecture,
       sysClockMhz: cloned.sysClockMhz,
+      enableUsbStdio: cloned.enableUsbStdio ?? true,
+      enableUartStdio: cloned.enableUartStdio ?? false,
       nodes: cloned.nodes,
       edges: cloned.edges,
       selectedNodeId: firstPio || cloned.nodes[0]?.id || null,
       activePioNodeId: firstPio,
       dirty: true,
+      lastBuildStatus: 'never',
+      uf2Available: false,
+      diskFiles: [],
+      buildHistory: [],
       diagnostics: analysis.diagnostics,
       resources: analysis.resources,
       workspaceMode: 'schematic',
     });
-    s.addSystemLog('info', `Applied preset "${preset.name}" into ${s.projectSlug}. Click Save Graph to persist to disk.`, 'presets');
+    s.addSystemLog('warn', `Applied preset "${preset.name}" in memory (could not persist to disk: ${created.error || 'unknown error'}).`, 'presets');
   },
 
   runBuild: async () => {

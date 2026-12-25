@@ -112,7 +112,7 @@ function Install-PicoSdkToolZip {
         [string]$Label,
         [string]$AssetRegex,
         [string]$DestDir,
-        [string]$ExeName
+        [string[]]$ExeNames
     )
     if ($DryRun) {
         Log-Skip "[DRY-RUN] Would download & extract $Label ($AssetRegex) into $DestDir"
@@ -149,12 +149,14 @@ function Install-PicoSdkToolZip {
     Expand-Archive -Path $zipPath -DestinationPath $DestDir -Force
     Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
 
-    $exeFile = Get-ChildItem -Path $DestDir -Filter $ExeName -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $exeFile) {
-        Log-Warn "Extracted $($asset.name) but could not locate $ExeName inside $DestDir."
-        return $null
+    foreach ($candidate in $ExeNames) {
+        $exeFile = Get-ChildItem -Path $DestDir -Filter $candidate -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($exeFile) {
+            return $exeFile.FullName
+        }
     }
-    return $exeFile.DirectoryName
+    Log-Warn "Extracted $($asset.name) but could not locate $($ExeNames -join ' or ') inside $DestDir."
+    return $null
 }
 
 function Test-Command([string]$Name) {
@@ -412,32 +414,46 @@ if (Test-Command 'arm-none-eabi-gcc') {
 if ($SkipRiscv) {
     Log-Skip 'RISC-V Hazard3 toolchain skipped via -SkipRiscv'
     Add-Summary 'RISC-V GCC' 'SKIP' '-SkipRiscv'
+} elseif (Test-Command 'riscv32-pico-elf-gcc') {
+    $rv = (& riscv32-pico-elf-gcc -dumpversion 2>$null | Select-Object -First 1)
+    Log-Skip "riscv32-pico-elf-gcc already installed (v$rv)"
+    Add-Summary 'RISC-V GCC' 'SKIP' "v$rv (riscv32-pico-elf-gcc)"
 } elseif (Test-Command 'riscv32-unknown-elf-gcc') {
     $rv = (& riscv32-unknown-elf-gcc -dumpversion 2>$null | Select-Object -First 1)
     Log-Skip "riscv32-unknown-elf-gcc already installed (v$rv)"
-    Add-Summary 'RISC-V GCC' 'SKIP' "v$rv"
+    Add-Summary 'RISC-V GCC' 'SKIP' "v$rv (riscv32-unknown-elf-gcc)"
 } else {
+    $rvCandidates = @('riscv32-pico-elf-gcc.exe', 'riscv32-unknown-elf-gcc.exe')
     $rvDest = Join-Path $ToolsDir 'riscv-toolchain'
-    $existingRv = if (Test-Path $rvDest) {
-        Get-ChildItem -Path $rvDest -Filter 'riscv32-unknown-elf-gcc.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-    } else { $null }
+    $existingRvPath = $null
+    if (Test-Path $rvDest) {
+        foreach ($cand in $rvCandidates) {
+            $found = Get-ChildItem -Path $rvDest -Filter $cand -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) {
+                $existingRvPath = $found.FullName
+                break
+            }
+        }
+    }
 
     try {
-        $rvBinDir = if ($existingRv) {
-            Log-Skip "Found existing RISC-V toolchain at $($existingRv.DirectoryName)"
-            $existingRv.DirectoryName
+        $rvExePath = if ($existingRvPath) {
+            Log-Skip "Found existing RISC-V toolchain at $existingRvPath"
+            $existingRvPath
         } else {
-            Install-PicoSdkToolZip -Label 'RISC-V Hazard3 Toolchain' -AssetRegex '^riscv-toolchain-.*-x64-win\.zip$' -DestDir $rvDest -ExeName 'riscv32-unknown-elf-gcc.exe'
+            Install-PicoSdkToolZip -Label 'RISC-V Hazard3 Toolchain' -AssetRegex '^riscv-toolchain-.*-x64-win\.zip$' -DestDir $rvDest -ExeNames $rvCandidates
         }
-        if ($rvBinDir) {
+        if ($rvExePath) {
+            $rvBinDir = Split-Path -Parent $rvExePath
+            $rvExeName = Split-Path -Leaf $rvExePath
             Add-UserPathEntry $rvBinDir
-            $rv = (& riscv32-unknown-elf-gcc -dumpversion 2>$null | Select-Object -First 1)
-            Log-Ok "riscv32-unknown-elf-gcc ready (v$rv @ $rvBinDir)"
+            $rv = (& $rvExePath -dumpversion 2>$null | Select-Object -First 1)
+            Log-Ok "$rvExeName ready (v$rv @ $rvBinDir)"
             Add-ActionSummary 'RISC-V GCC' "v$rv ($rvBinDir)"
         } elseif ($DryRun) {
             Add-Summary 'RISC-V GCC' 'DRY-RUN' 'pico-sdk-tools riscv-toolchain'
         } else {
-            Log-Warn 'Optional riscv32-unknown-elf-gcc not installed (only required when targeting Hazard3 RISC-V mode).'
+            Log-Warn 'Optional RISC-V Hazard3 GCC not installed (only required when targeting Hazard3 RISC-V mode).'
             Add-Summary 'RISC-V GCC' 'WARN' 'optional / download failed'
         }
     } catch {
@@ -509,20 +525,21 @@ if ($SkipPicotool) {
     } else { $null }
 
     try {
-        $ptBinDir = if ($existingPt) {
-            Log-Skip "Found existing picotool at $($existingPt.DirectoryName)"
-            $existingPt.DirectoryName
+        $ptExePath = if ($existingPt) {
+            Log-Skip "Found existing picotool at $($existingPt.FullName)"
+            $existingPt.FullName
         } else {
-            Install-PicoSdkToolZip -Label 'picotool' -AssetRegex '^picotool-.*-x64-win\.zip$' -DestDir $ptDest -ExeName 'picotool.exe'
+            Install-PicoSdkToolZip -Label 'picotool' -AssetRegex '^picotool-.*-x64-win\.zip$' -DestDir $ptDest -ExeNames @('picotool.exe')
         }
-        if ($ptBinDir) {
+        if ($ptExePath) {
+            $ptBinDir = Split-Path -Parent $ptExePath
             Add-UserPathEntry $ptBinDir
             if (Test-Path (Join-Path $ptBinDir 'picotoolConfig.cmake')) {
                 [Environment]::SetEnvironmentVariable('picotool_DIR', $ptBinDir, 'User')
                 $env:picotool_DIR = $ptBinDir
                 Log-Ok "Set picotool_DIR=$ptBinDir"
             }
-            $ptv = (& picotool version 2>$null | Select-Object -First 1)
+            $ptv = (& $ptExePath version 2>$null | Select-Object -First 1)
             Log-Ok "picotool ready ($ptv @ $ptBinDir)"
             Log-Info 'Note: On Windows, if picotool does not detect your Pico 2 in BOOTSEL mode, install the WinUSB driver for RP2350 Boot via Zadig (https://zadig.akeo.ie).'
             Add-ActionSummary 'picotool' "$ptv ($ptBinDir)"

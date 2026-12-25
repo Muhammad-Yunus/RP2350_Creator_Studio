@@ -147,7 +147,15 @@ export function SettingsModal() {
                   <ToolRow label="ninja" installed={toolchain.ninja.installed} detail={toolchain.ninja.version || 'Not installed'} />
                   <ToolRow label="make" installed={toolchain.make.installed} detail={toolchain.make.version || 'Not installed'} />
                   <ToolRow label="arm-none-eabi-gcc" installed={toolchain.armGcc.installed} detail={toolchain.armGcc.version || 'Not installed'} />
-                  <ToolRow label="riscv32-unknown-elf-gcc" installed={toolchain.riscvGcc.installed} detail={toolchain.riscvGcc.version || 'Not installed'} />
+                  <ToolRow
+                    label={
+                      toolchain.riscvGcc.path
+                        ? toolchain.riscvGcc.path.split(/[\\/]/).pop()?.replace(/\.exe$/i, '') || 'riscv32-pico-elf-gcc'
+                        : 'riscv32-pico-elf-gcc'
+                    }
+                    installed={toolchain.riscvGcc.installed}
+                    detail={toolchain.riscvGcc.version || 'Not installed'}
+                  />
                   <ToolRow label="picotool" installed={toolchain.picotool.installed} detail={toolchain.picotool.version || 'Not installed'} />
                   <ToolRow
                     label="PICO_SDK_PATH"

@@ -15,7 +15,20 @@ export function PresetsGalleryView() {
   } = useStudioStore();
 
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const handleApplyPreset = async (preset: (typeof presetsList)[number]) => {
+    setErrMsg(null);
+    setLoadingPresetId(preset.id);
+    try {
+      await loadPresetIntoProject(preset);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to load preset.');
+    } finally {
+      setLoadingPresetId(null);
+    }
+  };
 
   const handleDelete = async (slug: string) => {
     setErrMsg(null);
@@ -80,11 +93,12 @@ export function PresetsGalleryView() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => loadPresetIntoProject(preset)}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-[#FCE7ED] hover:bg-[#C51A4A] text-[#881337] hover:text-white text-[11px] font-semibold rounded-[3px] transition-colors cursor-pointer"
+                    disabled={loadingPresetId !== null}
+                    onClick={() => void handleApplyPreset(preset)}
+                    className="flex items-center gap-1 px-2.5 py-1 bg-[#FCE7ED] hover:bg-[#C51A4A] text-[#881337] hover:text-white text-[11px] font-semibold rounded-[3px] transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <Layers className="w-3 h-3" />
-                    <span>Apply Preset</span>
+                    <span>{loadingPresetId === preset.id ? 'Loading...' : 'Apply Preset'}</span>
                   </button>
                 </div>
               </div>

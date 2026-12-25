@@ -67,8 +67,19 @@ export function CodeMirrorSurface({ value, readOnly = false, onChange }: CodeEdi
 }
 
 export function CodeViewerPanel() {
-  const { nodes, edges, projectSlug, projectName, projectDescription, architecture, sysClockMhz, saveCurrentProject, isSaving } =
-    useStudioStore();
+  const {
+    nodes,
+    edges,
+    projectSlug,
+    projectName,
+    projectDescription,
+    architecture,
+    sysClockMhz,
+    enableUsbStdio,
+    enableUartStdio,
+    saveCurrentProject,
+    isSaving,
+  } = useStudioStore();
 
   const generated = useMemo(
     () =>
@@ -79,11 +90,13 @@ export function CodeViewerPanel() {
         description: projectDescription,
         architecture,
         sysClockMhz,
+        enableUsbStdio,
+        enableUartStdio,
         nodes,
         edges,
         updatedAt: '',
       }),
-    [nodes, edges, projectSlug, projectName, projectDescription, architecture, sysClockMhz]
+    [nodes, edges, projectSlug, projectName, projectDescription, architecture, sysClockMhz, enableUsbStdio, enableUartStdio]
   );
 
   const fileTabs = useMemo(() => {

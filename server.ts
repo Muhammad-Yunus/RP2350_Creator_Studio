@@ -203,14 +203,16 @@ async function probeBinary(cmd: string, versionArg = '--version'): Promise<{ ins
 }
 
 async function detectToolchain(): Promise<ToolchainStatus & { writableProjects: boolean; sdkVersion: string | null }> {
-  const [cmake, ninja, make, armGcc, riscvGcc, picotool] = await Promise.all([
+  const [cmake, ninja, make, armGcc, riscvPicoGcc, riscvUnknownGcc, picotool] = await Promise.all([
     probeBinary('cmake', '--version'),
     probeBinary('ninja', '--version'),
     probeBinary('make', '--version'),
     probeBinary('arm-none-eabi-gcc', '--version'),
+    probeBinary('riscv32-pico-elf-gcc', '--version'),
     probeBinary('riscv32-unknown-elf-gcc', '--version'),
     probeBinary('picotool', 'version'),
   ]);
+  const riscvGcc = riscvPicoGcc.installed ? riscvPicoGcc : riscvUnknownGcc;
   const picoSdkPath = process.env.PICO_SDK_PATH || null;
   const picoSdkExists = Boolean(picoSdkPath && fs.existsSync(picoSdkPath));
   let sdkVersion: string | null = null;
@@ -384,6 +386,8 @@ async function startServer(): Promise<void> {
       description: description || preset?.description || 'Custom RP2350 schematic project',
       architecture: architecture || preset?.architecture || 'rp2350-arm-s',
       sysClockMhz: preset?.graph.sysClockMhz || 150,
+      enableUsbStdio: preset?.graph.enableUsbStdio ?? true,
+      enableUartStdio: preset?.graph.enableUartStdio ?? false,
       nodes: preset ? structuredClone(preset.graph.nodes) : [],
       edges: preset ? structuredClone(preset.graph.edges) : [],
       updatedAt: now,
@@ -691,7 +695,10 @@ async function startServer(): Promise<void> {
       log('info', '[toolchain] Probing host build toolchain...');
       const toolchain = await detectToolchain();
       const targetCompiler = graph.architecture === 'rp2350-riscv' ? toolchain.riscvGcc : toolchain.armGcc;
-      const targetCompilerName = graph.architecture === 'rp2350-riscv' ? 'riscv32-unknown-elf-gcc' : 'arm-none-eabi-gcc';
+      const detectedRiscvName = toolchain.riscvGcc.path
+        ? toolchain.riscvGcc.path.split(/[\\/]/).pop()?.replace(/\.exe$/i, '') || 'riscv32-pico-elf-gcc'
+        : 'riscv32-pico-elf-gcc';
+      const targetCompilerName = graph.architecture === 'rp2350-riscv' ? detectedRiscvName : 'arm-none-eabi-gcc';
       const formatTool = (label: string, info: { installed: boolean; version: string | null; path: string | null }) =>
         info.installed
           ? `${label}: OK (${info.version || 'detected'} @ ${info.path || 'PATH'})`
