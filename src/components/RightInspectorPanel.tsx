@@ -130,15 +130,19 @@ const CORE_MODES = [
 ];
 
 const PROTOCOL_OPTIONS_BY_CATALOG: Record<string, string[]> = {
-  hw_uart_spi_i2c: [
-    'UART0 115200 8N1',
-    'UART1 9600 8N1',
-    'UART1 115200 8N1',
-    'SPI0 10 MHz Mode 0',
-    'SPI1 20 MHz Mode 0',
-    'I2C0 400 kHz Fast',
-    'I2C1 100 kHz Standard',
+  hw_uart: ['UART0 8N1', 'UART1 8N1'],
+  hw_uart_spi_i2c: ['UART0 8N1', 'UART1 8N1'],
+  hw_spi: [
+    'SPI0 Mode 0',
+    'SPI0 Mode 1',
+    'SPI0 Mode 2',
+    'SPI0 Mode 3',
+    'SPI1 Mode 0',
+    'SPI1 Mode 1',
+    'SPI1 Mode 2',
+    'SPI1 Mode 3',
   ],
+  hw_i2c: ['I2C0 400 kHz', 'I2C0 100 kHz', 'I2C1 400 kHz', 'I2C1 100 kHz'],
   onewire_ir_dshot: ['DShot150', 'DShot300', 'DShot600', '1-Wire DS18B20', 'NEC IR 38 kHz'],
   hstx_dvi: ['DVI 640x480@60Hz', 'DVI 320x240@60Hz', 'DVI 720p Reduced'],
   pio_vga: ['VGA 640x480@60Hz', 'VGA 320x240@60Hz', 'SVGA 800x600@56Hz'],
@@ -152,6 +156,19 @@ const PROTOCOL_OPTIONS_BY_CATALOG: Record<string, string[]> = {
 };
 
 const BAUD_RATE_OPTIONS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
+const SPI_SPEED_OPTIONS = [
+  { label: '1 MHz', hz: 1_000_000 },
+  { label: '4 MHz', hz: 4_000_000 },
+  { label: '10 MHz', hz: 10_000_000 },
+  { label: '20 MHz', hz: 20_000_000 },
+  { label: '31.25 MHz', hz: 31_250_000 },
+  { label: '62.5 MHz', hz: 62_500_000 },
+];
+const I2C_FREQ_OPTIONS = [
+  { label: '100 kHz (Standard)', hz: 100_000 },
+  { label: '400 kHz (Fast)', hz: 400_000 },
+  { label: '1 MHz (Fast+)', hz: 1_000_000 },
+];
 const PWM_FREQ_OPTIONS = ['50 Hz (Servo)', '490 Hz', '1 kHz', '10 kHz', '20 kHz', '25 kHz (Fan)', '50 kHz', '100 kHz'];
 const VREF_OPTIONS = ['1.024V', '1.25V', '2.048V', '2.50V', '3.00V', '3.30V'];
 const RESISTOR_OPTIONS = ['220Ω', '330Ω', '1K', '2.2K', '4.7K', '10K', '47K', '100K', '10kΩ NTC', '100kΩ NTC'];
@@ -208,7 +225,10 @@ function ComponentPropertiesForm({
   const isAdc = cat === 'adc_sar' || selectedNode.data.symbolKind === 'adc';
   const isPwm = cat === 'pwm_slice' || selectedNode.data.symbolKind === 'pwm';
   const isDma = cat === 'dma_channel' || selectedNode.data.symbolKind === 'dma';
-  const isUartBlock = cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart';
+  const isUartBlock = cat === 'hw_uart' || cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart';
+  const isSpiBlock = cat === 'hw_spi' || selectedNode.data.symbolKind === 'spi';
+  const isI2cBlock = cat === 'hw_i2c' || selectedNode.data.symbolKind === 'i2c';
+  const isSerialBlock = isUartBlock || isSpiBlock || isI2cBlock;
   const isReg = cat === 'control_reg' || cat === 'status_reg';
   const protocolOptions = PROTOCOL_OPTIONS_BY_CATALOG[cat];
 
@@ -236,6 +256,32 @@ function ComponentPropertiesForm({
           )
       : [];
   const isCtrlDrivingPwm = ctrlPwmTargetNodes.length > 0;
+  const findConnectedPin = (handleId: string, dir: 'source' | 'target'): SchematicNode | null => {
+    const match = edges.find((e) =>
+      dir === 'source'
+        ? e.source === selectedNode.id && e.sourceHandle === handleId
+        : e.target === selectedNode.id && e.targetHandle === handleId,
+    );
+    if (!match) return null;
+    const other = nodeById.get(dir === 'source' ? match.target : match.source);
+    return other && other.data.shape === 'pin' ? other : null;
+  };
+  const uartTxPinNode = isUartBlock ? findConnectedPin('tx', 'source') : null;
+  const uartRxPinNode = isUartBlock ? findConnectedPin('rx', 'target') : null;
+  const spiPinLinks = isSpiBlock
+    ? [
+        { label: 'SCK', node: findConnectedPin('sck', 'source') },
+        { label: 'MOSI', node: findConnectedPin('mosi', 'source') },
+        { label: 'CS', node: findConnectedPin('cs', 'source') },
+        { label: 'MISO', node: findConnectedPin('miso', 'target') },
+      ].filter((x): x is { label: string; node: SchematicNode } => Boolean(x.node))
+    : [];
+  const i2cPinLinks = isI2cBlock
+    ? [
+        { label: 'SDA', node: findConnectedPin('sda', 'source') },
+        { label: 'SCL', node: findConnectedPin('scl', 'source') },
+      ].filter((x): x is { label: string; node: SchematicNode } => Boolean(x.node))
+    : [];
 
   return (
     <div className="space-y-2.5 text-[11.5px]">
@@ -368,7 +414,7 @@ function ComponentPropertiesForm({
         </label>
       )}
 
-      {/* --- UART / SERIAL --- */}
+      {/* --- UART --- */}
       {!compact && isUartBlock && (
         <>
           <label className="block">
@@ -385,35 +431,99 @@ function ComponentPropertiesForm({
               ))}
             </select>
           </label>
-          <div className="grid grid-cols-2 gap-1.5">
-            <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">TX Pin</span>
-              <select
-                value={p.uartTxPin ?? 0}
-                onChange={(e) => onUpdateProperty(selectedNode.id, 'uartTxPin', Number(e.target.value))}
-                className={FIELD_CLS}
-              >
-                {[0, 4, 8, 12, 16].map((gp) => (
-                  <option key={gp} value={gp}>
-                    GP{gp}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">RX Pin</span>
-              <select
-                value={p.uartRxPin ?? 1}
-                onChange={(e) => onUpdateProperty(selectedNode.id, 'uartRxPin', Number(e.target.value))}
-                className={FIELD_CLS}
-              >
-                {[1, 5, 9, 13, 17].map((gp) => (
-                  <option key={gp} value={gp}>
-                    GP{gp}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 space-y-0.5">
+            <div className="text-[10px] font-medium text-slate-500">Connected Pin Terminals</div>
+            {uartTxPinNode || uartRxPinNode ? (
+              <>
+                {uartTxPinNode && (
+                  <div className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                    TX: {uartTxPinNode.data.instanceName}
+                  </div>
+                )}
+                {uartRxPinNode && (
+                  <div className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                    RX: {uartRxPinNode.data.instanceName}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-[10.5px] text-slate-500">
+                Hubungkan Pin Terminal ke <span className="font-mono text-slate-700">tx_pin</span> &amp;{' '}
+                <span className="font-mono text-slate-700">rx_pin</span> di kanvas.
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* --- SPI MASTER --- */}
+      {!compact && isSpiBlock && (
+        <>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">SPI Clock Speed</span>
+            <select
+              value={p.spiBaudRate ?? 10_000_000}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'spiBaudRate', Number(e.target.value))}
+              className={FIELD_CLS}
+            >
+              {SPI_SPEED_OPTIONS.map((opt) => (
+                <option key={opt.hz} value={opt.hz}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 space-y-0.5">
+            <div className="text-[10px] font-medium text-slate-500">Connected Pin Terminals</div>
+            {spiPinLinks.length > 0 ? (
+              spiPinLinks.map((item) => (
+                <div key={item.label} className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                  {item.label}: {item.node.data.instanceName}
+                </div>
+              ))
+            ) : (
+              <div className="text-[10.5px] text-slate-500">
+                Hubungkan Pin Terminal ke <span className="font-mono text-slate-700">sck_pin</span>,{' '}
+                <span className="font-mono text-slate-700">mosi_pin</span>,{' '}
+                <span className="font-mono text-slate-700">cs_pin</span>,{' '}
+                <span className="font-mono text-slate-700">miso_pin</span>.
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* --- I2C MASTER --- */}
+      {!compact && isI2cBlock && (
+        <>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">I2C Bus Frequency</span>
+            <select
+              value={p.i2cFreqHz ?? 400_000}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'i2cFreqHz', Number(e.target.value))}
+              className={FIELD_CLS}
+            >
+              {I2C_FREQ_OPTIONS.map((opt) => (
+                <option key={opt.hz} value={opt.hz}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 space-y-0.5">
+            <div className="text-[10px] font-medium text-slate-500">Connected Pin Terminals</div>
+            {i2cPinLinks.length > 0 ? (
+              i2cPinLinks.map((item) => (
+                <div key={item.label} className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                  {item.label}: {item.node.data.instanceName}
+                </div>
+              ))
+            ) : (
+              <div className="text-[10.5px] text-slate-500">
+                Hubungkan Pin Terminal ke <span className="font-mono text-slate-700">sda_pin</span> &amp;{' '}
+                <span className="font-mono text-slate-700">scl_pin</span> di kanvas.
+              </div>
+            )}
           </div>
         </>
       )}
@@ -506,8 +616,8 @@ function ComponentPropertiesForm({
         </>
       )}
 
-      {/* --- GPIO PIN ASSIGNMENT (hidden on PWM when wired to a Pin Terminal) --- */}
-      {(p.gpio !== undefined || shape === 'pin') && !(isPwm && pwmOutPinNode) && (
+      {/* --- GPIO PIN ASSIGNMENT (hidden on PWM wired to terminal and on UART/SPI/I2C which use Pin Terminals) --- */}
+      {(p.gpio !== undefined || shape === 'pin') && !(isPwm && pwmOutPinNode) && !isSerialBlock && (
         <label className="block">
           <span className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 mb-1">
             <span>GPIO Pin Assignment</span>

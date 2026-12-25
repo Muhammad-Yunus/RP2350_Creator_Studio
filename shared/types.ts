@@ -78,6 +78,8 @@ export interface SchematicNodeData {
     | 'core'
     | 'security'
     | 'uart'
+    | 'spi'
+    | 'i2c'
     | 'capsense'
     | 'code';
   inputs: PortDef[];
@@ -108,6 +110,8 @@ export interface SchematicNodeData {
     uartBaudRate?: number;
     uartTxPin?: number;
     uartRxPin?: number;
+    spiBaudRate?: number;
+    i2cFreqHz?: number;
     direction?: 'IN' | 'OUT' | 'BIDIR';
     pullMode?: 'NONE' | 'PULL_UP' | 'PULL_DOWN';
     driveStrength?: '2mA' | '4mA' | '8mA' | '12mA';

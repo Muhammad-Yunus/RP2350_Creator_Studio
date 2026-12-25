@@ -123,6 +123,36 @@ function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind
           ))}
         </svg>
       );
+    case 'uart':
+      return (
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <svg viewBox="0 0 48 18" className="w-10 h-4 mx-auto">
+            <path d="M4 13 H12 L15 5 H23 L26 13 H34 L37 5 H44" fill="none" stroke={accent} strokeWidth="1.5" />
+          </svg>
+          <span className="font-mono text-[8px] font-semibold text-slate-600">TX/RX</span>
+        </div>
+      );
+    case 'spi':
+      return (
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <svg viewBox="0 0 48 20" className="w-10 h-4 mx-auto">
+            <path d="M4 8 H10 V3 H16 V8 H22 V3 H28 V8 H34 V3 H40 V8 H44" fill="none" stroke={accent} strokeWidth="1.3" />
+            <path d="M4 16 H14 L18 12 H30 L34 16 H44" fill="none" stroke={accent} strokeWidth="1.3" opacity="0.7" />
+          </svg>
+          <span className="font-mono text-[8px] font-semibold text-slate-600">SPI</span>
+        </div>
+      );
+    case 'i2c':
+      return (
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <svg viewBox="0 0 48 20" className="w-10 h-4 mx-auto">
+            <path d="M4 6 H44 M4 14 H44" fill="none" stroke={accent} strokeWidth="1.3" strokeDasharray="3 2" />
+            <circle cx="16" cy="6" r="2" fill={accent} />
+            <circle cx="32" cy="14" r="2" fill={accent} />
+          </svg>
+          <span className="font-mono text-[8px] font-semibold text-slate-600">SDA/SCL</span>
+        </div>
+      );
     default:
       return (
         <svg viewBox="0 0 48 24" className="w-10 h-5 mx-auto">
@@ -149,12 +179,15 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
   if (data.shape === 'pin') {
     const hasOut = data.outputs.length > 0;
     const hasIn = data.inputs.length > 0;
+    const outOnLeft = hasOut && !hasIn && data.outputs[0].side === 'left';
     const stroke = theme.accent;
-    const alignClass = hasOut && !hasIn ? 'justify-end' : hasIn && !hasOut ? 'justify-start' : 'justify-center';
+    const showLeftPad = hasIn || outOnLeft;
+    const showRightPad = hasOut && !hasIn && !outOnLeft;
+    const alignClass = showRightPad ? 'justify-end' : showLeftPad ? 'justify-start' : 'justify-center';
     return (
       <div className="schematic-selected-ring relative w-[176px] h-[32px] select-none">
         <div className={`w-full h-full flex items-center gap-1.5 ${alignClass}`}>
-          {hasIn && (
+          {showLeftPad && (
             <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
               <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
               <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
@@ -164,7 +197,7 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
           <span className="font-mono text-[10px] font-medium text-slate-800 whitespace-nowrap truncate max-w-[144px] bg-white/95 px-1.5 h-[22px] leading-[20px] border border-slate-200 rounded-[2px]">
             {data.instanceName}
           </span>
-          {hasOut && !hasIn && (
+          {showRightPad && (
             <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
               <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
               <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
@@ -183,9 +216,13 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
         {hasOut && (
           <Handle
             type="source"
-            position={Position.Right}
+            position={outOnLeft ? Position.Left : Position.Right}
             id={data.outputs[0].id}
-            style={{ background: SIGNAL_COLORS[data.outputs[0].signal] || stroke, right: 0, top: 16 }}
+            style={{
+              background: SIGNAL_COLORS[data.outputs[0].signal] || stroke,
+              ...(outOnLeft ? { left: 0 } : { right: 0 }),
+              top: 16,
+            }}
           />
         )}
       </div>
@@ -491,7 +528,15 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
   // --- STANDARD SHARP-CORNERED PSoC PERIPHERAL BLOCK ---
   // Fixed 176px width (11*16), header=32px, subtitle=16px, body = rowCount * 32px.
   // Every handle lands strictly at y = 64 + idx * 32 on the borderless outer wrapper.
-  const rowCount = Math.max(data.inputs.length, data.outputs.length, 1);
+  const leftPorts = [
+    ...data.inputs.filter((p) => p.side !== 'right').map((p) => ({ ...p, handleType: 'target' as const })),
+    ...data.outputs.filter((p) => p.side === 'left').map((p) => ({ ...p, handleType: 'source' as const })),
+  ];
+  const rightPorts = [
+    ...data.outputs.filter((p) => p.side !== 'left').map((p) => ({ ...p, handleType: 'source' as const })),
+    ...data.inputs.filter((p) => p.side === 'right').map((p) => ({ ...p, handleType: 'target' as const })),
+  ];
+  const rowCount = Math.max(leftPorts.length, rightPorts.length, 1);
   const bodyH = rowCount * 32;
   const totalH = 48 + bodyH;
 
@@ -530,8 +575,8 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
         <div className="relative flex items-start justify-between px-2" style={{ height: bodyH }}>
           {/* Left port labels aligned strictly to 32px slots */}
           <div className="flex flex-col text-[9.5px] font-mono text-slate-700 shrink-0 z-10">
-            {data.inputs.map((p) => (
-              <span key={p.id} className="h-[32px] flex items-center leading-none whitespace-nowrap">
+            {leftPorts.map((p) => (
+              <span key={`${p.handleType}_${p.id}`} className="h-[32px] flex items-center leading-none whitespace-nowrap">
                 {p.label}
               </span>
             ))}
@@ -551,8 +596,8 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
 
           {/* Right port labels aligned strictly to 32px slots */}
           <div className="flex flex-col text-[9.5px] font-mono text-slate-700 text-right shrink-0 z-10">
-            {data.outputs.map((p) => (
-              <span key={p.id} className="h-[32px] flex items-center justify-end leading-none whitespace-nowrap">
+            {rightPorts.map((p) => (
+              <span key={`${p.handleType}_${p.id}`} className="h-[32px] flex items-center justify-end leading-none whitespace-nowrap">
                 {p.label}
               </span>
             ))}
@@ -560,11 +605,11 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
         </div>
       </div>
 
-      {/* Left Input Handles (borderless outer coordinates -> exact 16px grid) */}
-      {data.inputs.map((p, idx) => (
+      {/* Left Handles (borderless outer coordinates -> exact 16px grid) */}
+      {leftPorts.map((p, idx) => (
         <Handle
-          key={p.id}
-          type="target"
+          key={`${p.handleType}_${p.id}`}
+          type={p.handleType}
           position={Position.Left}
           id={p.id}
           style={{
@@ -575,11 +620,11 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
         />
       ))}
 
-      {/* Right Output Handles (borderless outer coordinates -> exact 16px grid) */}
-      {data.outputs.map((p, idx) => (
+      {/* Right Handles (borderless outer coordinates -> exact 16px grid) */}
+      {rightPorts.map((p, idx) => (
         <Handle
-          key={p.id}
-          type="source"
+          key={`${p.handleType}_${p.id}`}
+          type={p.handleType}
           position={Position.Right}
           id={p.id}
           style={{

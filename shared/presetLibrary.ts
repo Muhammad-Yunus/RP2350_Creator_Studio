@@ -217,21 +217,28 @@ const uartSerialHello = mkPreset({
   name: 'uart_serial_hello',
   difficulty: 'simple',
   category: 'Serial & USB',
-  description: 'PL011 Hardware UART0 serial console on GP0 (TX) and GP1 (RX) at 115200 baud 8N1 for external USB-TTL debuggers.',
+  description: 'PL011 Hardware UART0 on GP0 (TX) and GP1 (RX) at 115200 baud with left-side data_in/data_out ports and right-side physical pin terminals.',
   enableUsbStdio: false,
   enableUartStdio: true,
   nodes: [
-    mkPin('pin_rx', 'Pin_UART_RX', 1, 'IN', 16, 64, 'digital', 'blue', { pullMode: 'PULL_UP' }),
-    mkNode('uart_1', 'hw_uart_spi_i2c', 256, 16, {
+    mkNode('uart_1', 'hw_uart', 256, 16, {
       instanceName: 'UART0_Console',
       subtitle: '115200 8N1',
-      properties: { gpio: 0, pin: 'GP0', protocol: 'UART0 115200 8N1', uartBaudRate: 115200, uartTxPin: 0, uartRxPin: 1 },
+      properties: { protocol: 'UART0 8N1', uartBaudRate: 115200 },
     }),
     mkPin('pin_tx', 'Pin_UART_TX', 0, 'OUT', 496, 64, 'digital', 'blue', { driveStrength: '4mA' }),
+    mkNode('pin_rx', 'gpio_pin', 496, 96, {
+      instanceName: 'Pin_UART_RX [GP1]',
+      subtitle: 'GPIO1',
+      headerTheme: 'blue',
+      inputs: [],
+      outputs: [{ id: 'out', label: '', side: 'left', signal: 'digital' }],
+      properties: { pin: 'GP1', gpio: 1, direction: 'IN', pullMode: 'PULL_UP' },
+    }),
   ],
   edges: [
-    mkEdge('e1', 'pin_rx', 'out', 'uart_1', 'rx', 'digital'),
     mkEdge('e2', 'uart_1', 'tx', 'pin_tx', 'in', 'digital'),
+    mkEdge('e1', 'pin_rx', 'out', 'uart_1', 'rx', 'digital'),
   ],
 });
 

@@ -122,7 +122,9 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const dmaNodes = graph.nodes.filter((n) => n.data.symbolKind === 'dma' || n.data.catalogId.includes('dma'));
   const hstxNodes = graph.nodes.filter((n) => n.data.symbolKind === 'hstx' || n.data.catalogId.includes('hstx'));
   const usbNodes = graph.nodes.filter((n) => n.data.symbolKind === 'usb' || n.data.catalogId.includes('usb'));
-  const uartNodes = graph.nodes.filter((n) => n.data.symbolKind === 'uart' || n.data.catalogId.includes('uart'));
+  const uartNodes = graph.nodes.filter((n) => n.data.symbolKind === 'uart' || n.data.catalogId === 'hw_uart' || n.data.catalogId === 'hw_uart_spi_i2c');
+  const spiNodes = graph.nodes.filter((n) => n.data.symbolKind === 'spi' || n.data.catalogId === 'hw_spi');
+  const i2cNodes = graph.nodes.filter((n) => n.data.symbolKind === 'i2c' || n.data.catalogId === 'hw_i2c');
   const wdtNodes = graph.nodes.filter((n) => n.data.catalogId.includes('watchdog'));
   const isrNodes = graph.nodes.filter((n) => n.data.shape === 'isr');
 
@@ -166,6 +168,8 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   if (dmaNodes.length > 0) linkLibs.push('hardware_dma');
   if (isrNodes.length > 0) linkLibs.push('hardware_irq');
   if (uartNodes.length > 0) linkLibs.push('hardware_uart');
+  if (spiNodes.length > 0) linkLibs.push('hardware_spi');
+  if (i2cNodes.length > 0) linkLibs.push('hardware_i2c');
   if (wdtNodes.length > 0) linkLibs.push('hardware_watchdog');
   if (hstxNodes.length > 0) linkLibs.push('hardware_structs');
 
@@ -270,6 +274,8 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   if (pwmNodes.length > 0) periphLines.push(`#include "hardware/pwm.h"`);
   if (dmaNodes.length > 0) periphLines.push(`#include "hardware/dma.h"`);
   if (uartNodes.length > 0) periphLines.push(`#include "hardware/uart.h"`);
+  if (spiNodes.length > 0) periphLines.push(`#include "hardware/spi.h"`);
+  if (i2cNodes.length > 0) periphLines.push(`#include "hardware/i2c.h"`);
   if (wdtNodes.length > 0) periphLines.push(`#include "hardware/watchdog.h"`);
   if (isrNodes.length > 0) periphLines.push(`#include "hardware/irq.h"`);
   periphLines.push('');
@@ -442,17 +448,101 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     periphLines.push(`    }`);
   }
 
+  const resolveUartPins = (u: (typeof uartNodes)[number]): { txPin: number; rxPin: number } => {
+    const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
+    const txEdge = graph.edges.find((e) => {
+      if (e.source !== u.id) return false;
+      const tgt = nodeById.get(e.target);
+      return Boolean(tgt && tgt.data.shape === 'pin' && (e.sourceHandle === 'tx' || tgt.data.properties.direction !== 'IN'));
+    });
+    const rxEdge = graph.edges.find((e) => {
+      if (e.target !== u.id) return false;
+      const src = nodeById.get(e.source);
+      return Boolean(src && src.data.shape === 'pin' && (e.targetHandle === 'rx' || src.data.properties.direction === 'IN'));
+    });
+    const txGp = txEdge ? getPinNumber(nodeById.get(txEdge.target)!) : null;
+    const rxGp = rxEdge ? getPinNumber(nodeById.get(rxEdge.source)!) : null;
+    return {
+      txPin: txGp ?? u.data.properties.uartTxPin ?? (isUart1 ? 4 : 0),
+      rxPin: rxGp ?? u.data.properties.uartRxPin ?? (isUart1 ? 5 : 1),
+    };
+  };
+
   if (uartNodes.length > 0) {
     for (const u of uartNodes) {
       const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
       const inst = isUart1 ? 'uart1' : 'uart0';
       const baud = Math.max(1200, Math.round(u.data.properties.uartBaudRate ?? 115200));
-      const txPin = u.data.properties.uartTxPin ?? (isUart1 ? 4 : 0);
-      const rxPin = u.data.properties.uartRxPin ?? (isUart1 ? 5 : 1);
+      const { txPin, rxPin } = resolveUartPins(u);
       periphLines.push(`    // Hardware ${inst.toUpperCase()} (${baud} baud)`);
       periphLines.push(`    uart_init(${inst}, ${baud}u);`);
       periphLines.push(`    gpio_set_function(${txPin}u, GPIO_FUNC_UART);`);
       periphLines.push(`    gpio_set_function(${rxPin}u, GPIO_FUNC_UART);`);
+    }
+  }
+
+  const findTerminalGp = (nodeId: string, handleId: string, dir: 'source' | 'target'): number | null => {
+    const edge = graph.edges.find((e) =>
+      dir === 'source' ? e.source === nodeId && e.sourceHandle === handleId : e.target === nodeId && e.targetHandle === handleId,
+    );
+    if (!edge) return null;
+    const other = nodeById.get(dir === 'source' ? edge.target : edge.source);
+    return other && other.data.shape === 'pin' ? getPinNumber(other) : null;
+  };
+
+  const resolveSpiPins = (s: (typeof spiNodes)[number]) => {
+    const isSpi1 = (s.data.properties.protocol || '').toUpperCase().startsWith('SPI1');
+    return {
+      sckPin: findTerminalGp(s.id, 'sck', 'source') ?? (isSpi1 ? 10 : 18),
+      mosiPin: findTerminalGp(s.id, 'mosi', 'source') ?? (isSpi1 ? 11 : 19),
+      misoPin: findTerminalGp(s.id, 'miso', 'target') ?? (isSpi1 ? 8 : 16),
+      csPin: findTerminalGp(s.id, 'cs', 'source') ?? (isSpi1 ? 9 : 17),
+    };
+  };
+
+  if (spiNodes.length > 0) {
+    for (const s of spiNodes) {
+      const proto = (s.data.properties.protocol || 'SPI0 Mode 0').toUpperCase();
+      const isSpi1 = proto.startsWith('SPI1');
+      const inst = isSpi1 ? 'spi1' : 'spi0';
+      const baud = Math.max(10_000, Math.round(s.data.properties.spiBaudRate ?? 10_000_000));
+      const modeMatch = proto.match(/MODE\s*([0-3])/);
+      const mode = modeMatch ? Number(modeMatch[1]) : 0;
+      const cpol = mode >= 2 ? 'SPI_CPOL_1' : 'SPI_CPOL_0';
+      const cpha = mode % 2 === 1 ? 'SPI_CPHA_1' : 'SPI_CPHA_0';
+      const { sckPin, mosiPin, misoPin, csPin } = resolveSpiPins(s);
+      periphLines.push(`    // Hardware ${inst.toUpperCase()} (${baud} Hz, Mode ${mode})`);
+      periphLines.push(`    spi_init(${inst}, ${baud}u);`);
+      periphLines.push(`    spi_set_format(${inst}, 8u, ${cpol}, ${cpha}, SPI_MSB_FIRST);`);
+      periphLines.push(`    gpio_set_function(${sckPin}u, GPIO_FUNC_SPI);`);
+      periphLines.push(`    gpio_set_function(${mosiPin}u, GPIO_FUNC_SPI);`);
+      periphLines.push(`    gpio_set_function(${misoPin}u, GPIO_FUNC_SPI);`);
+      periphLines.push(`    gpio_init(${csPin}u);`);
+      periphLines.push(`    gpio_set_dir(${csPin}u, GPIO_OUT);`);
+      periphLines.push(`    gpio_put(${csPin}u, 1);`);
+    }
+  }
+
+  const resolveI2cPins = (ic: (typeof i2cNodes)[number]) => {
+    const isI2c1 = (ic.data.properties.protocol || '').toUpperCase().startsWith('I2C1');
+    return {
+      sdaPin: findTerminalGp(ic.id, 'sda', 'source') ?? (isI2c1 ? 6 : 4),
+      sclPin: findTerminalGp(ic.id, 'scl', 'source') ?? (isI2c1 ? 7 : 5),
+    };
+  };
+
+  if (i2cNodes.length > 0) {
+    for (const ic of i2cNodes) {
+      const isI2c1 = (ic.data.properties.protocol || '').toUpperCase().startsWith('I2C1');
+      const inst = isI2c1 ? 'i2c1' : 'i2c0';
+      const freq = Math.max(10_000, Math.round(ic.data.properties.i2cFreqHz ?? 400_000));
+      const { sdaPin, sclPin } = resolveI2cPins(ic);
+      periphLines.push(`    // Hardware ${inst.toUpperCase()} (${freq} Hz)`);
+      periphLines.push(`    i2c_init(${inst}, ${freq}u);`);
+      periphLines.push(`    gpio_set_function(${sdaPin}u, GPIO_FUNC_I2C);`);
+      periphLines.push(`    gpio_set_function(${sclPin}u, GPIO_FUNC_I2C);`);
+      periphLines.push(`    gpio_pull_up(${sdaPin}u);`);
+      periphLines.push(`    gpio_pull_up(${sclPin}u);`);
     }
   }
 
@@ -493,9 +583,21 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const peripheralGp = new Set<number>();
   for (const pwm of pwmNodes) peripheralGp.add(resolvePwmOutPin(pwm).gp);
   for (const u of uartNodes) {
-    const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
-    peripheralGp.add(u.data.properties.uartTxPin ?? (isUart1 ? 4 : 0));
-    peripheralGp.add(u.data.properties.uartRxPin ?? (isUart1 ? 5 : 1));
+    const { txPin, rxPin } = resolveUartPins(u);
+    peripheralGp.add(txPin);
+    peripheralGp.add(rxPin);
+  }
+  for (const s of spiNodes) {
+    const { sckPin, mosiPin, misoPin, csPin } = resolveSpiPins(s);
+    peripheralGp.add(sckPin);
+    peripheralGp.add(mosiPin);
+    peripheralGp.add(misoPin);
+    peripheralGp.add(csPin);
+  }
+  for (const ic of i2cNodes) {
+    const { sdaPin, sclPin } = resolveI2cPins(ic);
+    peripheralGp.add(sdaPin);
+    peripheralGp.add(sclPin);
   }
   for (const pm of pioMeta) peripheralGp.add(pm.node.data.properties.gpio ?? 16);
   if (hstxNodes.length > 0) {
@@ -582,15 +684,46 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     }
   }
 
+  interface UartDataJob {
+    inst: string;
+    name: string;
+    kind: 'ECHO' | 'ADC' | 'CTRL';
+    srcName: string;
+  }
+  const uartDataJobs: UartDataJob[] = [];
+  for (const u of uartNodes) {
+    const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
+    const inst = isUart1 ? 'uart1' : 'uart0';
+    const dataEdge = graph.edges.find((e) => e.target === u.id && e.targetHandle === 'data_in');
+    if (!dataEdge) continue;
+    const src = nodeById.get(dataEdge.source);
+    if (!src) continue;
+    if (src.id === u.id && dataEdge.sourceHandle === 'data_out') {
+      uartDataJobs.push({ inst, name: u.data.instanceName, kind: 'ECHO', srcName: src.data.instanceName });
+    } else if (src.data.symbolKind === 'adc' || src.data.catalogId === 'adc_sar') {
+      uartDataJobs.push({ inst, name: u.data.instanceName, kind: 'ADC', srcName: src.data.instanceName });
+    } else if (src.data.catalogId === 'control_reg') {
+      uartDataJobs.push({ inst, name: u.data.instanceName, kind: 'CTRL', srcName: src.data.instanceName });
+    }
+  }
+  const hasUartEcho = uartDataJobs.some((u) => u.kind === 'ECHO');
+  const hasUartAdc = uartDataJobs.some((u) => u.kind === 'ADC');
+  const hasUartCtrl = uartDataJobs.some((u) => u.kind === 'CTRL');
+  const hasUartDataFlow = uartDataJobs.length > 0;
+  const suppressUartTelemetry = hasUartDataFlow && enableUartStdio && !enableUsbStdio;
+
   const hasTimedCtrl = ctrlOutputs.some((c) => c.mode === 'TOGGLE' || c.mode === 'PULSE');
   const hasDff = dffLatches.length > 0;
-  const hasMainTimer = hasTimedCtrl || hasDff;
+  const hasMainTimer = hasTimedCtrl || hasDff || hasUartAdc || hasUartCtrl;
   const minInterval = ctrlOutputs
     .filter((c) => c.mode === 'TOGGLE' || c.mode === 'PULSE')
     .reduce((acc, c) => Math.min(acc, c.mode === 'PULSE' ? Math.min(c.intervalMs, c.pulseMs) : c.intervalMs), 50);
   let loopSleepMs = hasTimedCtrl ? Math.max(5, Math.min(50, Math.floor(minInterval / 2))) : 50;
   if (hasDff) {
     loopSleepMs = Math.min(loopSleepMs, 10);
+  }
+  if (hasUartEcho) {
+    loopSleepMs = Math.min(loopSleepMs, 5);
   }
 
   const mainLines = [
@@ -605,6 +738,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   ];
   if (adcNodes.length > 0) mainLines.push(`#include "hardware/adc.h"`);
   if (wdtNodes.length > 0) mainLines.push(`#include "hardware/watchdog.h"`);
+  if (hasUartDataFlow) mainLines.push(`#include "hardware/uart.h"`);
   mainLines.push(
     ``,
     `int main(void) {`,
@@ -639,7 +773,12 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     mainLines.push(`    bool dff_${idx}_debounced = false;`);
     mainLines.push(`    uint32_t dff_${idx}_edge_ms = 0u; // ${dl.dffName}: ${dl.inName} -> ${dl.outName} (${dl.triggerEdge}, ${dl.pullUp ? 'PULL_UP' : 'PULL_DOWN/HIGH'})`);
   });
-  if (hasMainTimer) {
+  uartDataJobs.forEach((uj, idx) => {
+    if (uj.kind === 'ADC' || uj.kind === 'CTRL') {
+      mainLines.push(`    uint32_t uart_tx_${idx}_last_ms = 0u; // ${uj.srcName} -> ${uj.name}.data_in`);
+    }
+  });
+  if (hasMainTimer && !suppressUartTelemetry) {
     mainLines.push(`    uint32_t last_tel_ms = 0u;`);
   }
 
@@ -684,28 +823,60 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
       `        }`,
     );
   });
+  uartDataJobs.forEach((uj, idx) => {
+    if (uj.kind === 'ECHO') {
+      mainLines.push(
+        `        while (uart_is_readable(${uj.inst})) { // ${uj.name} data_out -> data_in echo`,
+        `            char ch = (char)uart_getc(${uj.inst});`,
+        `            uart_putc_raw(${uj.inst}, ch);`,
+        `            if (ch == '\\r') uart_putc_raw(${uj.inst}, '\\n');`,
+        `        }`,
+      );
+    } else if (uj.kind === 'ADC') {
+      mainLines.push(
+        `        if ((now_ms - uart_tx_${idx}_last_ms) >= 200u) {`,
+        `            uart_tx_${idx}_last_ms = now_ms;`,
+        `            uint16_t raw = adc_read();`,
+        `            char buf[32];`,
+        `            snprintf(buf, sizeof(buf), "ADC=%u\\r\\n", (unsigned)raw);`,
+        `            uart_puts(${uj.inst}, buf); // ${uj.srcName} -> ${uj.name}.data_in`,
+        `        }`,
+      );
+    } else if (uj.kind === 'CTRL') {
+      mainLines.push(
+        `        if ((now_ms - uart_tx_${idx}_last_ms) >= 500u) {`,
+        `            uart_tx_${idx}_last_ms = now_ms;`,
+        `            uart_puts(${uj.inst}, "CTRL\\r\\n"); // ${uj.srcName} -> ${uj.name}.data_in`,
+        `        }`,
+      );
+    }
+  });
   for (const mp of mirrorPins) {
     mainLines.push(
       `        gpio_put(${mp.outGp}u, ${mp.invert ? '!' : ''}gpio_get(${mp.inGp}u)); // ${mp.name}`
     );
   }
   if (hasMainTimer) {
-    mainLines.push(
-      `        if ((now_ms - last_tel_ms) >= 50u) {`,
-      `            last_tel_ms = now_ms;`,
-      adcNodes.length > 0 ? `            uint16_t adc_raw = adc_read();` : `            uint16_t adc_raw = 0u;`,
-      `            schematic_emit_telemetry(tick, adc_raw);`,
-      `            tick++;`,
-      `        }`,
-      `        sleep_ms(${loopSleepMs}u);`,
-    );
+    if (!suppressUartTelemetry) {
+      mainLines.push(
+        `        if ((now_ms - last_tel_ms) >= 50u) {`,
+        `            last_tel_ms = now_ms;`,
+        adcNodes.length > 0 ? `            uint16_t adc_raw = adc_read();` : `            uint16_t adc_raw = 0u;`,
+        `            schematic_emit_telemetry(tick, adc_raw);`,
+        `            tick++;`,
+        `        }`,
+      );
+    }
+    mainLines.push(`        sleep_ms(${loopSleepMs}u);`);
   } else {
-    mainLines.push(
-      adcNodes.length > 0 ? `        uint16_t adc_raw = adc_read();` : `        uint16_t adc_raw = 0u;`,
-      `        schematic_emit_telemetry(tick, adc_raw);`,
-      `        tick++;`,
-      `        sleep_ms(50u);`,
-    );
+    if (!suppressUartTelemetry) {
+      mainLines.push(
+        adcNodes.length > 0 ? `        uint16_t adc_raw = adc_read();` : `        uint16_t adc_raw = 0u;`,
+        `        schematic_emit_telemetry(tick, adc_raw);`,
+        `        tick++;`,
+      );
+    }
+    mainLines.push(`        sleep_ms(${loopSleepMs}u);`);
   }
   mainLines.push(`    }`, `    return 0;`, `}`);
 

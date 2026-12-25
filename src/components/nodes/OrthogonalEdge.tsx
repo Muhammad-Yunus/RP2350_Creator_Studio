@@ -240,24 +240,6 @@ function resolveWireDisplay(
     return text ? { text } : null;
   }
 
-  if (src.data.shape === 'pin' && sp.direction === 'IN') {
-    if (sp.pullMode === 'PULL_UP') return { text: 'PULL-UP' };
-    if (sp.pullMode === 'PULL_DOWN') return { text: 'PULL-DN' };
-    return null;
-  }
-
-  if (src.data.shape === 'dff') {
-    return { text: sp.triggerEdge === 'FALLING' ? '↓ TOG' : '↑ TOG' };
-  }
-
-  if (scat === 'watchdog_reset' && sp.watchdogTimeoutMs) {
-    return { text: `${sp.watchdogTimeoutMs} ms` };
-  }
-
-  if ((scat === 'hw_uart_spi_i2c' || src.data.symbolKind === 'uart') && sp.uartBaudRate) {
-    return { text: `${sp.uartBaudRate}` };
-  }
-
   return null;
 }
 
