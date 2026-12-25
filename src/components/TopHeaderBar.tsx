@@ -326,7 +326,7 @@ export function TopHeaderBar() {
       </div>
 
       {/* Center: Segmented Mode Switcher */}
-      <div className="flex items-center bg-white rounded-[8px] p-[3px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] shrink-0">
+      <div className="h-[28px] flex items-center bg-white rounded-[6px] overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.12)] shrink-0">
         {MODE_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = workspaceMode === tab.id;
@@ -335,7 +335,7 @@ export function TopHeaderBar() {
               key={tab.id}
               type="button"
               onClick={() => setWorkspaceMode(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium rounded-[6px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-full flex items-center gap-1.5 px-3 text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'bg-[#FCE7ED] text-[#C51A4A] font-semibold'
                   : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -350,21 +350,21 @@ export function TopHeaderBar() {
 
       {/* Right: Non-Duplicate Primary Actions */}
       <div className="flex items-center gap-2 shrink-0">
-        <div className="relative flex items-center bg-white text-[#C51A4A] rounded-[6px] overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.12)]">
+        <div className="relative h-[28px] flex items-center bg-white text-[#C51A4A] rounded-[6px] overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.12)]">
           <button
             type="button"
             disabled={isBuilding || !projectSlug}
             onClick={() => void runBuild()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-semibold hover:bg-[#FCE7ED] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
+            className="h-full flex items-center gap-1.5 px-3 text-[11.5px] font-semibold hover:bg-[#FCE7ED] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer"
           >
             <Hammer className="w-3.5 h-3.5" />
-            <span>{isBuilding ? 'Building...' : 'Build (Pico SDK)'}</span>
+            <span>{isBuilding ? 'Building...' : 'Build'}</span>
           </button>
           <button
             type="button"
             aria-label="Build target options"
             onClick={() => setOpenMenu(openMenu === 'build' ? null : 'build')}
-            className="px-2 py-1.5 border-l border-slate-200 hover:bg-[#FCE7ED] text-slate-600 cursor-pointer"
+            className="h-full flex items-center justify-center px-2 border-l border-slate-200 hover:bg-[#FCE7ED] text-slate-600 cursor-pointer"
           >
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
@@ -400,32 +400,32 @@ export function TopHeaderBar() {
           type="button"
           disabled={isFlashing || !projectSlug}
           onClick={handleFlashOrDownload}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-white text-slate-800 hover:bg-slate-100 text-[11.5px] font-semibold rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          className="h-[28px] flex items-center gap-1.5 px-3 bg-white text-slate-800 hover:bg-slate-100 text-[11.5px] font-semibold rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           title={uf2Available ? 'Download compiled .uf2 artifact' : 'Flash compiled .uf2 via host picotool'}
         >
           <Zap className="w-3.5 h-3.5 text-[#C51A4A]" />
-          <span>{isFlashing ? 'Flashing...' : uf2Available ? 'Download UF2' : 'Flash via Web Serial'}</span>
+          <span>{isFlashing ? 'Flashing...' : uf2Available ? 'Download UF2' : 'Flash'}</span>
         </button>
 
         <button
           type="button"
           disabled={!projectSlug}
           onClick={() => void handleExportZip()}
-          className="w-[32px] h-[32px] flex items-center justify-center bg-white text-slate-700 hover:bg-slate-100 rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] cursor-pointer disabled:opacity-60"
+          className="w-[28px] h-[28px] flex items-center justify-center bg-white text-slate-700 hover:bg-slate-100 rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] cursor-pointer disabled:opacity-60"
           title="Export Pico SDK 2.x Project ZIP"
           aria-label="Export ZIP"
         >
-          <Download className="w-4 h-4" />
+          <Download className="w-3.5 h-3.5" />
         </button>
 
         <button
           type="button"
           onClick={() => { void fetchToolchain(); setSettingsOpen(true); }}
-          className="w-[32px] h-[32px] flex items-center justify-center bg-white text-slate-700 hover:bg-slate-100 rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] cursor-pointer"
+          className="w-[28px] h-[28px] flex items-center justify-center bg-white text-slate-700 hover:bg-slate-100 rounded-[6px] shadow-[0_1px_4px_rgba(15,23,42,0.12)] cursor-pointer"
           title="Toolchain & Project Settings"
           aria-label="Settings"
         >
-          <Settings className="w-4 h-4" />
+          <Settings className="w-3.5 h-3.5" />
         </button>
       </div>
     </header>
