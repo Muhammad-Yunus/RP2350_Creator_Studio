@@ -608,28 +608,49 @@ try {
     }
 
     $LockFile = Join-Path $ProjectRoot 'package-lock.json'
+    $UsedIgnoreScripts = $false
+    $NpmBaseArgs = @('--no-audit', '--no-fund')
+    if (-not $HasMsvc) {
+        $UsedIgnoreScripts = $true
+        $NpmBaseArgs = @('--ignore-scripts', '--no-audit', '--no-fund')
+        Log-Info 'VS C++ Build Tools not detected: using --ignore-scripts so better-sqlite3 uses its bundled prebuilt binary (skipping implicit node-gyp rebuild).'
+    }
+
     if (Test-Path $LockFile) {
-        $ok = Invoke-Logged -Description 'npm ci' -FilePath 'npm.cmd' -Arguments @('ci', '--no-audit', '--no-fund')
+        $ciArgs = @('ci') + $NpmBaseArgs
+        $ok = Invoke-Logged -Description 'npm ci' -FilePath 'npm.cmd' -Arguments $ciArgs
         if (-not $ok) {
             Log-Warn 'npm ci failed; retrying with npm install...'
-            if (-not (Invoke-Logged -Description 'npm install' -FilePath 'npm.cmd' -Arguments @('install', '--no-audit', '--no-fund'))) {
+            $installArgs = @('install') + $NpmBaseArgs
+            if (-not (Invoke-Logged -Description 'npm install' -FilePath 'npm.cmd' -Arguments $installArgs)) {
                 throw 'npm install failed.'
             }
         }
     } else {
-        if (-not (Invoke-Logged -Description 'npm install' -FilePath 'npm.cmd' -Arguments @('install', '--no-audit', '--no-fund'))) {
+        $installArgs = @('install') + $NpmBaseArgs
+        if (-not (Invoke-Logged -Description 'npm install' -FilePath 'npm.cmd' -Arguments $installArgs)) {
             throw 'npm install failed.'
         }
     }
     Add-ActionSummary 'npm packages' 'node_modules ready'
 
     if (-not $DryRun) {
+        if ($UsedIgnoreScripts) {
+            $esbuildInstall = Join-Path $ProjectRoot 'node_modules\esbuild\install.js'
+            if (Test-Path $esbuildInstall) {
+                $null = Invoke-Logged -Description 'esbuild postinstall' -FilePath 'node' -Arguments @($esbuildInstall)
+            }
+        }
+
         Log-Info 'Verifying native better-sqlite3 addon...'
         $sqliteCheck = Invoke-Logged -Description 'verify better-sqlite3' -FilePath 'node' -Arguments @(
             '-e', "import('better-sqlite3').then(m => { const d = new m.default(':memory:'); d.prepare('SELECT 1').get(); d.close(); })"
         )
         if (-not $sqliteCheck) {
-            Log-Warn 'Rebuilding better-sqlite3...'
+            Log-Warn 'Prebuilt better-sqlite3 failed to load; attempting rebuild...'
+            if (-not $HasMsvc) {
+                Log-Warn 'Visual Studio C++ Build Tools are not installed. If rebuild fails, install Microsoft.VisualStudio.2022.BuildTools (Desktop development with C++).'
+            }
             if (-not (Invoke-Logged -Description 'npm rebuild better-sqlite3' -FilePath 'npm.cmd' -Arguments @('rebuild', 'better-sqlite3'))) {
                 throw 'better-sqlite3 rebuild failed. Install Visual Studio C++ Build Tools and re-run.'
             }
