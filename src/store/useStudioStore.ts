@@ -493,7 +493,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   onConnect: (connection) => {
     const s = get();
     if (!connection.source || !connection.target) return;
-    if (connection.source === connection.target) {
+    const isUartEchoLoop =
+      connection.source === connection.target &&
+      connection.sourceHandle === 'data_out' &&
+      connection.targetHandle === 'data_in';
+    if (connection.source === connection.target && !isUartEchoLoop) {
       s.addSystemLog('warn', `Ignored self-loop connection on ${connection.source}.`, 'drc');
       return;
     }
@@ -514,7 +518,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const targetNode = s.nodes.find((n) => n.id === connection.target);
     const targetPort = targetNode?.data.inputs.find((p) => p.id === connection.targetHandle);
 
-    if (sourcePort && targetPort && sourcePort.signal !== targetPort.signal) {
+    const srcGp = sourceNode?.data.properties.gpio;
+    const isAdcCapablePinToAnalog = Boolean(
+      sourceNode?.data.shape === 'pin' &&
+        targetPort?.signal === 'analog' &&
+        typeof srcGp === 'number' &&
+        srcGp >= 26 &&
+        srcGp <= 29,
+    );
+
+    if (sourcePort && targetPort && sourcePort.signal !== targetPort.signal && !isAdcCapablePinToAnalog) {
       s.addSystemLog(
         'warn',
         `Cross-domain wire: ${sourcePort.signal} (${sourceNode?.data.instanceName}.${sourcePort.label}) -> ${targetPort.signal} (${targetNode?.data.instanceName}.${targetPort.label}).`,
@@ -522,7 +535,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       );
     }
 
-    const signal: SignalCategory = sourcePort?.signal || 'digital';
+    const signal: SignalCategory = isAdcCapablePinToAnalog ? 'analog' : sourcePort?.signal || 'digital';
     const newEdge: SchematicEdge = {
       id: makeId('edge'),
       source: connection.source,
@@ -645,11 +658,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               : `${nextName} [GP${value}]`;
           }
         }
+        let nextInputs = n.data.inputs;
+        let nextOutputs = n.data.outputs;
+        if (key === 'direction' && n.data.shape === 'pin') {
+          const sig = n.data.inputs[0]?.signal || n.data.outputs[0]?.signal || 'digital';
+          if (value === 'OUT') {
+            nextInputs = [{ id: 'in', label: '', side: 'left', signal: sig }];
+            nextOutputs = [];
+          } else if (value === 'IN') {
+            const keepLeft = n.data.outputs[0]?.side === 'left' && n.data.inputs.length === 0;
+            nextInputs = [];
+            nextOutputs = [{ id: 'out', label: '', side: keepLeft ? 'left' : 'right', signal: sig }];
+          } else if (value === 'BIDIR') {
+            nextInputs = [{ id: 'in', label: '', side: 'left', signal: sig }];
+            nextOutputs = [{ id: 'out', label: '', side: 'right', signal: sig }];
+          }
+        }
         return {
           ...n,
           data: {
             ...n.data,
             instanceName: nextName,
+            inputs: nextInputs,
+            outputs: nextOutputs,
             properties: nextProps,
             pioProgram:
               n.data.pioProgram && (key === 'pioBlock' || key === 'stateMachine' || key === 'clockDiv' || key === 'fifoJoin')
@@ -1005,25 +1036,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const targetSlug = preset.graph.slug;
     const existsOnDisk = s.projectsList.some((p) => p.slug === targetSlug);
 
-    if (existsOnDisk) {
-      await get().loadProjectBySlug(targetSlug);
-      set({ workspaceMode: 'schematic' });
-      return;
+    if (!existsOnDisk) {
+      const created = await get().createNewProject({
+        slug: targetSlug,
+        name: preset.name,
+        description: preset.description,
+        architecture: preset.architecture,
+        presetId: preset.id,
+      });
+      if (created.ok) {
+        set({ workspaceMode: 'schematic' });
+        return;
+      }
     }
 
-    const created = await get().createNewProject({
-      slug: targetSlug,
-      name: preset.name,
-      description: preset.description,
-      architecture: preset.architecture,
-      presetId: preset.id,
-    });
-    if (created.ok) {
-      set({ workspaceMode: 'schematic' });
-      return;
-    }
-
-    // Fallback when disk persistence is unavailable: still update ALL project metadata & clear stale build/disk state.
+    // Always apply the latest built-in preset graph directly so gallery selections
+    // never load a stale previously-seeded copy from projects/.
     const cloned = structuredClone(preset.graph);
     const analysis = analyzeSchematic(cloned);
     const firstPio = cloned.nodes.find((n) => n.data.pioProgram)?.id || null;
@@ -1050,7 +1078,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       resources: analysis.resources,
       workspaceMode: 'schematic',
     });
-    s.addSystemLog('warn', `Applied preset "${preset.name}" in memory (could not persist to disk: ${created.error || 'unknown error'}).`, 'presets');
+    if (!existsOnDisk) {
+      s.addSystemLog('warn', `Applied preset "${preset.name}" in memory.`, 'presets');
+    } else {
+      s.addSystemLog('info', `Loaded latest preset template "${preset.name}". Save or Build to update ./projects/${targetSlug}.`, 'presets');
+    }
   },
 
   runBuild: async () => {

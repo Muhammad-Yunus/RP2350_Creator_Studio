@@ -489,6 +489,25 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       properties: { protocol: 'I2C0 400 kHz', i2cFreqHz: 400_000 },
     },
   },
+  {
+    id: 'text_message',
+    label: 'Message Generator',
+    category: 'USB & Connectivity',
+    iconKey: 'code',
+    description: 'Periodic text message source for UART / serial TX (editable text & interval)',
+    template: {
+      instanceName: 'Hello_Msg',
+      subtitle: '"Hello, Pico 2!" · 1 s',
+      catalogId: 'text_message',
+      category: 'USB & Connectivity',
+      shape: 'block',
+      headerTheme: 'blue',
+      symbolKind: 'message',
+      inputs: [],
+      outputs: [{ id: 'msg_out', label: 'msg_out', side: 'right', signal: 'digital' }],
+      properties: { messageText: 'Hello, Pico 2!', sendIntervalMs: 1000 },
+    },
+  },
 
   // Core Peripherals
   {
@@ -532,7 +551,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'soc', label: 'soc', side: 'right', signal: 'digital' },
         { id: 'data', label: 'data', side: 'right', signal: 'digital' },
       ],
-      properties: { gpio: 26, pin: 'GP26', adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
+      properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
     },
   },
   {
@@ -869,7 +888,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       shape: 'pin',
       headerTheme: 'green',
       inputs: [{ id: 'in', label: '', side: 'left', signal: 'digital' }],
-      outputs: [{ id: 'out', label: '', side: 'right', signal: 'digital' }],
+      outputs: [],
       properties: { pin: 'GP20', gpio: 20, direction: 'OUT', pullMode: 'NONE', driveStrength: '4mA', slewRate: 'SLOW' },
     },
   },

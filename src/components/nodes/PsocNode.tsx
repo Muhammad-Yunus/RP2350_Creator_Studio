@@ -153,6 +153,14 @@ function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind
           <span className="font-mono text-[8px] font-semibold text-slate-600">SDA/SCL</span>
         </div>
       );
+    case 'message':
+      return (
+        <svg viewBox="0 0 48 24" className="w-10 h-5 mx-auto">
+          <rect x="6" y="4" width="32" height="14" rx="2" fill={accent} fillOpacity="0.12" stroke={accent} strokeWidth="1.4" />
+          <line x1="11" y1="9" x2="31" y2="9" stroke={accent} strokeWidth="1.4" />
+          <line x1="11" y1="13" x2="25" y2="13" stroke={accent} strokeWidth="1.4" opacity="0.7" />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 48 24" className="w-10 h-5 mx-auto">
@@ -182,8 +190,15 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
     const outOnLeft = hasOut && !hasIn && data.outputs[0].side === 'left';
     const stroke = theme.accent;
     const showLeftPad = hasIn || outOnLeft;
-    const showRightPad = hasOut && !hasIn && !outOnLeft;
-    const alignClass = showRightPad ? 'justify-end' : showLeftPad ? 'justify-start' : 'justify-center';
+    const showRightPad = hasOut && !outOnLeft;
+    const alignClass =
+      showLeftPad && showRightPad
+        ? 'justify-between'
+        : showRightPad
+          ? 'justify-end'
+          : showLeftPad
+            ? 'justify-start'
+            : 'justify-center';
     return (
       <div className="schematic-selected-ring relative w-[176px] h-[32px] select-none">
         <div className={`w-full h-full flex items-center gap-1.5 ${alignClass}`}>
@@ -194,7 +209,7 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
               <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
             </svg>
           )}
-          <span className="font-mono text-[10px] font-medium text-slate-800 whitespace-nowrap truncate max-w-[144px] bg-white/95 px-1.5 h-[22px] leading-[20px] border border-slate-200 rounded-[2px]">
+          <span className={`font-mono text-[10px] font-medium text-slate-800 whitespace-nowrap truncate ${showLeftPad && showRightPad ? 'max-w-[132px]' : 'max-w-[144px]'} bg-white/95 px-1.5 h-[22px] leading-[20px] border border-slate-200 rounded-[2px]`}>
             {data.instanceName}
           </span>
           {showRightPad && (

@@ -217,10 +217,15 @@ const uartSerialHello = mkPreset({
   name: 'uart_serial_hello',
   difficulty: 'simple',
   category: 'Serial & USB',
-  description: 'PL011 Hardware UART0 on GP0 (TX) and GP1 (RX) at 115200 baud with left-side data_in/data_out ports and right-side physical pin terminals.',
+  description: 'Periodic "Hello, Pico 2!" message generator wired into PL011 UART0 (GP0 TX / GP1 RX) at 115200 baud.',
   enableUsbStdio: false,
   enableUartStdio: true,
   nodes: [
+    mkNode('msg_1', 'text_message', 16, 16, {
+      instanceName: 'Hello_Msg',
+      subtitle: '"Hello, Pico 2!" · 1 s',
+      properties: { messageText: 'Hello, Pico 2!', sendIntervalMs: 1000 },
+    }),
     mkNode('uart_1', 'hw_uart', 256, 16, {
       instanceName: 'UART0_Console',
       subtitle: '115200 8N1',
@@ -237,6 +242,7 @@ const uartSerialHello = mkPreset({
     }),
   ],
   edges: [
+    mkEdge('e0', 'msg_1', 'msg_out', 'uart_1', 'data_in', 'digital'),
     mkEdge('e2', 'uart_1', 'tx', 'pin_tx', 'in', 'digital'),
     mkEdge('e1', 'pin_rx', 'out', 'uart_1', 'rx', 'digital'),
   ],
@@ -255,7 +261,7 @@ const adcPotMonitor = mkPreset({
     mkNode('adc_1', 'adc_sar', 256, 16, {
       instanceName: 'ADC_POT',
       subtitle: '12-bit 500 ksps',
-      properties: { gpio: 26, pin: 'GP26', adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
+      properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
     }),
     mkNode('usb_1', 'tinyusb_cdc', 512, 48, { instanceName: 'USB_Monitor' }),
   ],

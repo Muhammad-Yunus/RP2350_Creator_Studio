@@ -340,26 +340,43 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     }
   }
 
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const resolveAdcPin = (adc: (typeof adcNodes)[number]): { gp: number; ch: number } => {
+    const inEdge = graph.edges.find((e) => {
+      if (e.target !== adc.id) return false;
+      const src = nodeById.get(e.source);
+      return Boolean(src && src.data.shape === 'pin');
+    });
+    if (inEdge) {
+      const src = nodeById.get(inEdge.source)!;
+      const termGp = getPinNumber(src);
+      if (termGp !== null && termGp >= 26 && termGp <= 28) {
+        return { gp: termGp, ch: termGp - 26 };
+      }
+    }
+    const rawGp = adc.data.properties.gpio ?? 26;
+    const gp = rawGp >= 26 && rawGp <= 28 ? rawGp : 26;
+    const ch =
+      adc.data.properties.adcChannel === 4
+        ? 4
+        : gp - 26;
+    return { gp, ch };
+  };
+
   if (adcNodes.length > 0) {
     periphLines.push(`    // 12-bit SAR ADC (initialized once)`);
     periphLines.push(`    adc_init();`);
     const adcPinsInit = new Set<number>();
     for (const adc of adcNodes) {
-      const rawGp = adc.data.properties.gpio ?? 26;
-      const gp = rawGp >= 26 && rawGp <= 28 ? rawGp : 26;
+      const { gp } = resolveAdcPin(adc);
       if (!adcPinsInit.has(gp)) {
         adcPinsInit.add(gp);
         periphLines.push(`    adc_gpio_init(${gp}u); // ${adc.data.instanceName}`);
       }
     }
-    const firstAdcCh =
-      adcNodes[0].data.properties.adcChannel !== undefined
-        ? Math.max(0, Math.min(4, adcNodes[0].data.properties.adcChannel))
-        : Math.max(26, Math.min(28, adcNodes[0].data.properties.gpio ?? 26)) - 26;
+    const { ch: firstAdcCh } = resolveAdcPin(adcNodes[0]);
     periphLines.push(`    adc_select_input(${firstAdcCh}u);`);
   }
-
-  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   const resolvePwmOutPin = (pwm: (typeof pwmNodes)[number]): { gp: number; fromTerminal: boolean; pinName: string | null } => {
     const outEdge = graph.edges.find((e) => {
       if (e.source !== pwm.id) return false;
@@ -687,8 +704,10 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   interface UartDataJob {
     inst: string;
     name: string;
-    kind: 'ECHO' | 'ADC' | 'CTRL';
+    kind: 'ECHO' | 'ADC' | 'CTRL' | 'MSG';
     srcName: string;
+    msgText?: string;
+    intervalMs?: number;
   }
   const uartDataJobs: UartDataJob[] = [];
   for (const u of uartNodes) {
@@ -700,6 +719,10 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     if (!src) continue;
     if (src.id === u.id && dataEdge.sourceHandle === 'data_out') {
       uartDataJobs.push({ inst, name: u.data.instanceName, kind: 'ECHO', srcName: src.data.instanceName });
+    } else if (src.data.catalogId === 'text_message' || src.data.symbolKind === 'message') {
+      const msgText = src.data.properties.messageText ?? 'Hello, Pico 2!';
+      const intervalMs = Math.min(60000, Math.max(50, Math.round(src.data.properties.sendIntervalMs ?? 1000)));
+      uartDataJobs.push({ inst, name: u.data.instanceName, kind: 'MSG', srcName: src.data.instanceName, msgText, intervalMs });
     } else if (src.data.symbolKind === 'adc' || src.data.catalogId === 'adc_sar') {
       uartDataJobs.push({ inst, name: u.data.instanceName, kind: 'ADC', srcName: src.data.instanceName });
     } else if (src.data.catalogId === 'control_reg') {
@@ -709,12 +732,13 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const hasUartEcho = uartDataJobs.some((u) => u.kind === 'ECHO');
   const hasUartAdc = uartDataJobs.some((u) => u.kind === 'ADC');
   const hasUartCtrl = uartDataJobs.some((u) => u.kind === 'CTRL');
+  const hasUartMsg = uartDataJobs.some((u) => u.kind === 'MSG');
   const hasUartDataFlow = uartDataJobs.length > 0;
   const suppressUartTelemetry = hasUartDataFlow && enableUartStdio && !enableUsbStdio;
 
   const hasTimedCtrl = ctrlOutputs.some((c) => c.mode === 'TOGGLE' || c.mode === 'PULSE');
   const hasDff = dffLatches.length > 0;
-  const hasMainTimer = hasTimedCtrl || hasDff || hasUartAdc || hasUartCtrl;
+  const hasMainTimer = hasTimedCtrl || hasDff || hasUartAdc || hasUartCtrl || hasUartMsg;
   const minInterval = ctrlOutputs
     .filter((c) => c.mode === 'TOGGLE' || c.mode === 'PULSE')
     .reduce((acc, c) => Math.min(acc, c.mode === 'PULSE' ? Math.min(c.intervalMs, c.pulseMs) : c.intervalMs), 50);
@@ -774,7 +798,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     mainLines.push(`    uint32_t dff_${idx}_edge_ms = 0u; // ${dl.dffName}: ${dl.inName} -> ${dl.outName} (${dl.triggerEdge}, ${dl.pullUp ? 'PULL_UP' : 'PULL_DOWN/HIGH'})`);
   });
   uartDataJobs.forEach((uj, idx) => {
-    if (uj.kind === 'ADC' || uj.kind === 'CTRL') {
+    if (uj.kind === 'ADC' || uj.kind === 'CTRL' || uj.kind === 'MSG') {
       mainLines.push(`    uint32_t uart_tx_${idx}_last_ms = 0u; // ${uj.srcName} -> ${uj.name}.data_in`);
     }
   });
@@ -847,6 +871,19 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
         `        if ((now_ms - uart_tx_${idx}_last_ms) >= 500u) {`,
         `            uart_tx_${idx}_last_ms = now_ms;`,
         `            uart_puts(${uj.inst}, "CTRL\\r\\n"); // ${uj.srcName} -> ${uj.name}.data_in`,
+        `        }`,
+      );
+    } else if (uj.kind === 'MSG') {
+      const escaped = (uj.msgText || 'Hello, Pico 2!')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n');
+      const iv = uj.intervalMs ?? 1000;
+      mainLines.push(
+        `        if ((now_ms - uart_tx_${idx}_last_ms) >= ${iv}u) {`,
+        `            uart_tx_${idx}_last_ms = now_ms;`,
+        `            uart_puts(${uj.inst}, "${escaped}\\r\\n"); // ${uj.srcName} -> ${uj.name}.data_in`,
         `        }`,
       );
     }

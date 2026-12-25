@@ -275,18 +275,35 @@ export function analyzeSchematic(graph: ProjectGraph): {
     inputDrivers.set(driverKey, existing);
 
     if (srcHandle.signal !== tgtHandle.signal) {
-      const severeMismatch =
-        (srcHandle.signal === 'analog' && tgtHandle.signal !== 'analog') ||
-        (tgtHandle.signal === 'analog' && srcHandle.signal !== 'analog') ||
-        (srcHandle.signal === 'hstx' && tgtHandle.signal !== 'hstx') ||
-        (tgtHandle.signal === 'hstx' && srcHandle.signal !== 'hstx');
-      diagnostics.push({
-        id: `sig_mismatch_${edge.id}`,
-        severity: severeMismatch ? 'error' : 'warning',
-        code: 'DRC_SIGNAL_MISMATCH',
-        nodeId: tgtNode.id,
-        message: `Signal domain mismatch on ${srcNode.data.instanceName}.${srcHandle.label || srcHandle.id} (${srcHandle.signal}) → ${tgtNode.data.instanceName}.${tgtHandle.label || tgtHandle.id} (${tgtHandle.signal}).`,
-      });
+      const srcIsPin = srcNode.data.shape === 'pin';
+      const tgtIsPin = tgtNode.data.shape === 'pin';
+      const isPinToAnalog =
+        (srcIsPin && srcHandle.signal === 'digital' && tgtHandle.signal === 'analog') ||
+        (tgtIsPin && tgtHandle.signal === 'digital' && srcHandle.signal === 'analog');
+      const pinNodeForAnalog = srcIsPin ? srcNode : tgtNode;
+      const analogGp = isPinToAnalog
+        ? extractGpioFromNode(pinNodeForAnalog.data.properties.pin || pinNodeForAnalog.data.instanceName, pinNodeForAnalog.data.properties.gpio)
+        : null;
+      const isValidAdcPin = isPinToAnalog && analogGp !== null && analogGp >= 26 && analogGp <= 29;
+
+      if (!isValidAdcPin) {
+        const severeMismatch =
+          (srcHandle.signal === 'analog' && tgtHandle.signal !== 'analog') ||
+          (tgtHandle.signal === 'analog' && srcHandle.signal !== 'analog') ||
+          (srcHandle.signal === 'hstx' && tgtHandle.signal !== 'hstx') ||
+          (tgtHandle.signal === 'hstx' && srcHandle.signal !== 'hstx');
+        const message =
+          isPinToAnalog && analogGp !== null
+            ? `${pinNodeForAnalog.data.instanceName} (GP${analogGp}) is not ADC-capable. Assign GP26–GP28 (ADC0–ADC2) for analog input.`
+            : `Signal domain mismatch on ${srcNode.data.instanceName}.${srcHandle.label || srcHandle.id} (${srcHandle.signal}) → ${tgtNode.data.instanceName}.${tgtHandle.label || tgtHandle.id} (${tgtHandle.signal}).`;
+        diagnostics.push({
+          id: `sig_mismatch_${edge.id}`,
+          severity: severeMismatch ? 'error' : 'warning',
+          code: 'DRC_SIGNAL_MISMATCH',
+          nodeId: tgtNode.id,
+          message,
+        });
+      }
     }
   }
 

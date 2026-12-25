@@ -228,6 +228,7 @@ function ComponentPropertiesForm({
   const isUartBlock = cat === 'hw_uart' || cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart';
   const isSpiBlock = cat === 'hw_spi' || selectedNode.data.symbolKind === 'spi';
   const isI2cBlock = cat === 'hw_i2c' || selectedNode.data.symbolKind === 'i2c';
+  const isMessageBlock = cat === 'text_message' || selectedNode.data.symbolKind === 'message';
   const isSerialBlock = isUartBlock || isSpiBlock || isI2cBlock;
   const isReg = cat === 'control_reg' || cat === 'status_reg';
   const protocolOptions = PROTOCOL_OPTIONS_BY_CATALOG[cat];
@@ -256,6 +257,12 @@ function ComponentPropertiesForm({
           )
       : [];
   const isCtrlDrivingPwm = ctrlPwmTargetNodes.length > 0;
+  const adcInPinNode = isAdc
+    ? edges
+        .filter((e) => e.target === selectedNode.id)
+        .map((e) => nodeById.get(e.source))
+        .find((n) => n && n.data.shape === 'pin') || null
+    : null;
   const findConnectedPin = (handleId: string, dir: 'source' | 'target'): SchematicNode | null => {
     const match = edges.find((e) =>
       dir === 'source'
@@ -528,6 +535,51 @@ function ComponentPropertiesForm({
         </>
       )}
 
+      {/* --- MESSAGE GENERATOR --- */}
+      {!compact && isMessageBlock && (
+        <>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Message Text</span>
+            <input
+              type="text"
+              value={p.messageText ?? 'Hello, Pico 2!'}
+              onChange={(e) => {
+                const next = e.target.value;
+                const iv = Math.min(60000, Math.max(50, Math.round(p.sendIntervalMs ?? 1000)));
+                const ivLabel = iv >= 1000 && iv % 1000 === 0 ? `${iv / 1000} s` : `${iv} ms`;
+                onUpdateProperty(selectedNode.id, 'messageText', next);
+                onUpdateData(selectedNode.id, { subtitle: `"${next}" · ${ivLabel}` });
+              }}
+              className={FIELD_CLS}
+            />
+          </label>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Send Interval (ms)</span>
+            <input
+              type="number"
+              min={50}
+              max={60000}
+              step={50}
+              value={p.sendIntervalMs ?? 1000}
+              onChange={(e) => {
+                const iv = Math.min(60000, Math.max(50, Number(e.target.value) || 1000));
+                const txt = p.messageText ?? 'Hello, Pico 2!';
+                const ivLabel = iv >= 1000 && iv % 1000 === 0 ? `${iv / 1000} s` : `${iv} ms`;
+                onUpdateProperty(selectedNode.id, 'sendIntervalMs', iv);
+                onUpdateData(selectedNode.id, { subtitle: `"${txt}" · ${ivLabel}` });
+              }}
+              className={FIELD_CLS}
+            />
+          </label>
+          <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 text-[10.5px] text-slate-500">
+            Hubungkan <span className="font-mono text-slate-700">msg_out</span> ke{' '}
+            <span className="font-mono text-slate-700">data_in</span> pada blok UART. Untuk mode{' '}
+            <strong className="text-slate-700">Echo</strong>, hapus blok ini lalu tarik kabel{' '}
+            <span className="font-mono text-slate-700">data_out → data_in</span>.
+          </div>
+        </>
+      )}
+
       {/* --- PIO STATE MACHINE --- */}
       {selectedNode.data.pioProgram && (
         <>
@@ -616,8 +668,8 @@ function ComponentPropertiesForm({
         </>
       )}
 
-      {/* --- GPIO PIN ASSIGNMENT (hidden on PWM wired to terminal and on UART/SPI/I2C which use Pin Terminals) --- */}
-      {(p.gpio !== undefined || shape === 'pin') && !(isPwm && pwmOutPinNode) && !isSerialBlock && (
+      {/* --- GPIO PIN ASSIGNMENT (hidden on PWM wired to terminal and on UART/SPI/I2C/ADC which use Pin Terminals) --- */}
+      {(p.gpio !== undefined || shape === 'pin') && !(isPwm && pwmOutPinNode) && !isSerialBlock && !isAdc && (
         <label className="block">
           <span className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 mb-1">
             <span>GPIO Pin Assignment</span>
@@ -827,23 +879,24 @@ function ComponentPropertiesForm({
       {/* --- ADC SAR --- */}
       {!compact && isAdc && (
         <>
-          <label className="block">
-            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">ADC Input Channel</span>
-            <select
-              value={p.adcChannel ?? 0}
-              onChange={(e) => {
-                const ch = Number(e.target.value);
-                onUpdateProperty(selectedNode.id, 'adcChannel', ch);
-                if (ch <= 2) onUpdateProperty(selectedNode.id, 'gpio', 26 + ch);
-              }}
-              className={FIELD_CLS}
-            >
-              <option value={0}>ADC0 (GP26)</option>
-              <option value={1}>ADC1 (GP27)</option>
-              <option value={2}>ADC2 (GP28)</option>
-              <option value={4}>Internal Temp Sensor</option>
-            </select>
-          </label>
+          {adcInPinNode ? (
+            <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80">
+              <div className="text-[10px] font-medium text-slate-500">Input Pin Terminal</div>
+              <div className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                {adcInPinNode.data.instanceName}
+                {adcInPinNode.data.properties.gpio !== undefined &&
+                  adcInPinNode.data.properties.gpio >= 26 &&
+                  adcInPinNode.data.properties.gpio <= 28 && (
+                    <span className="text-slate-500"> · ADC{adcInPinNode.data.properties.gpio - 26}</span>
+                  )}
+              </div>
+            </div>
+          ) : (
+            <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 text-[10.5px] text-slate-500">
+              Hubungkan Pin Terminal analog (<span className="font-mono text-slate-700">GP26–GP28</span>) ke{' '}
+              <span className="font-mono text-slate-700">vplus</span> di kanvas.
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-1.5">
             <label className="block">
               <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Resolution</span>
