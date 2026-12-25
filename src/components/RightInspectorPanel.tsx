@@ -791,35 +791,136 @@ function ComponentPropertiesForm({
 
       {/* --- CONTROL / STATUS REGISTER --- */}
       {!compact && isReg && (
-        <div className="grid grid-cols-2 gap-1.5">
-          <label className="block">
-            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Bit Width</span>
-            <select
-              value={p.bitWidth ?? 2}
-              onChange={(e) => onUpdateProperty(selectedNode.id, 'bitWidth', Number(e.target.value))}
-              className={FIELD_CLS}
-            >
-              <option value={2}>2-bit</option>
-              <option value={3}>3-bit</option>
-              <option value={4}>4-bit</option>
-              <option value={8}>8-bit</option>
-            </select>
-          </label>
-          {cat === 'control_reg' && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Initial Value</span>
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Bit Width</span>
               <select
-                value={p.initialValue ?? 0}
-                onChange={(e) => onUpdateProperty(selectedNode.id, 'initialValue', Number(e.target.value))}
+                value={p.bitWidth ?? 2}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'bitWidth', Number(e.target.value))}
                 className={FIELD_CLS}
               >
-                <option value={0}>0x00</option>
-                <option value={1}>0x01</option>
-                <option value={2}>0x02</option>
-                <option value={3}>0x03</option>
-                <option value={255}>0xFF</option>
+                <option value={2}>2-bit</option>
+                <option value={3}>3-bit</option>
+                <option value={4}>4-bit</option>
+                <option value={8}>8-bit</option>
               </select>
             </label>
+            {cat === 'control_reg' && (
+              <label className="block">
+                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Initial Value</span>
+                <select
+                  value={p.initialValue ?? 0}
+                  onChange={(e) => onUpdateProperty(selectedNode.id, 'initialValue', Number(e.target.value))}
+                  className={FIELD_CLS}
+                >
+                  <option value={0}>0x00</option>
+                  <option value={1}>0x01</option>
+                  <option value={2}>0x02</option>
+                  <option value={3}>0x03</option>
+                  <option value={255}>0xFF</option>
+                </select>
+              </label>
+            )}
+          </div>
+
+          {cat === 'control_reg' && (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="block">
+                  <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Output Mode</span>
+                  <select
+                    value={p.outputMode || 'TOGGLE'}
+                    onChange={(e) => onUpdateProperty(selectedNode.id, 'outputMode', e.target.value)}
+                    className={FIELD_CLS}
+                  >
+                    <option value="TOGGLE">Toggle / Blink</option>
+                    <option value="PULSE">Periodic Pulse</option>
+                    <option value="STATIC_HIGH">Static HIGH</option>
+                    <option value="STATIC_LOW">Static LOW</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Active Level</span>
+                  <select
+                    value={p.activeLevel || 'HIGH'}
+                    onChange={(e) => onUpdateProperty(selectedNode.id, 'activeLevel', e.target.value)}
+                    className={FIELD_CLS}
+                  >
+                    <option value="HIGH">Active High</option>
+                    <option value="LOW">Active Low</option>
+                  </select>
+                </label>
+              </div>
+
+              {(p.outputMode || 'TOGGLE') === 'TOGGLE' || p.outputMode === 'PULSE' ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="block">
+                    <span className="block text-[10.5px] font-medium text-slate-600 mb-1">
+                      {p.outputMode === 'PULSE' ? 'Period Preset' : 'Blink Preset'}
+                    </span>
+                    <select
+                      value={[50, 100, 200, 250, 500, 1000, 2000, 5000].includes(p.toggleIntervalMs ?? 500) ? String(p.toggleIntervalMs ?? 500) : ''}
+                      onChange={(e) => {
+                        if (e.target.value) onUpdateProperty(selectedNode.id, 'toggleIntervalMs', Number(e.target.value));
+                      }}
+                      className={FIELD_CLS}
+                    >
+                      <option value="">Custom</option>
+                      <option value="50">50 ms (10 Hz)</option>
+                      <option value="100">100 ms (5 Hz)</option>
+                      <option value="200">200 ms (2.5 Hz)</option>
+                      <option value="250">250 ms (2 Hz)</option>
+                      <option value="500">500 ms (1 Hz)</option>
+                      <option value="1000">1000 ms (0.5 Hz)</option>
+                      <option value="2000">2000 ms (0.25 Hz)</option>
+                      <option value="5000">5000 ms (0.1 Hz)</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="block text-[10.5px] font-medium text-slate-600 mb-1">
+                      {p.outputMode === 'PULSE' ? 'Period (ms)' : 'Interval (ms)'}
+                    </span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={60000}
+                      step={10}
+                      value={p.toggleIntervalMs ?? 500}
+                      onChange={(e) =>
+                        onUpdateProperty(
+                          selectedNode.id,
+                          'toggleIntervalMs',
+                          Math.min(60000, Math.max(10, Math.round(Number(e.target.value) || 10)))
+                        )
+                      }
+                      className={FIELD_CLS}
+                    />
+                  </label>
+                </div>
+              ) : null}
+
+              {p.outputMode === 'PULSE' && (
+                <label className="block">
+                  <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Pulse Width (ms)</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={p.toggleIntervalMs ?? 500}
+                    step={5}
+                    value={p.pulseWidthMs ?? 100}
+                    onChange={(e) =>
+                      onUpdateProperty(
+                        selectedNode.id,
+                        'pulseWidthMs',
+                        Math.min(p.toggleIntervalMs ?? 500, Math.max(5, Math.round(Number(e.target.value) || 5)))
+                      )
+                    }
+                    className={FIELD_CLS}
+                  />
+                </label>
+              )}
+            </>
           )}
         </div>
       )}

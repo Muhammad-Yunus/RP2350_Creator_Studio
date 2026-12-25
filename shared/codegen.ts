@@ -355,20 +355,37 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
 
   if (pwmNodes.length > 0) {
     periphLines.push(`    // PWM Slices`);
+    const sysHz = graph.sysClockMhz * 1_000_000;
+    const parseFreqHz = (label?: string): number | null => {
+      if (!label) return null;
+      const m = label.match(/([\d.]+)\s*(hz|khz|mhz)/i);
+      if (!m) return null;
+      const n = Number(m[1]);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      const unit = m[2].toLowerCase();
+      return unit === 'mhz' ? n * 1_000_000 : unit === 'khz' ? n * 1_000 : n;
+    };
     for (const pwm of pwmNodes) {
       const gp = pwm.data.properties.gpio ?? 15;
       const duty = Math.min(100, Math.max(0, pwm.data.properties.dutyCycle ?? 50));
       const wrap = Math.min(65535, Math.max(10, Math.round(pwm.data.properties.pwmWrap ?? 1000)));
       const level = Math.round((duty / 100) * wrap);
+      const targetHz = parseFreqHz(pwm.data.properties.frequencyLabel);
+      const clkDiv = targetHz
+        ? Math.min(255.9375, Math.max(1.0, sysHz / (targetHz * (wrap + 1))))
+        : null;
       const chanExpr =
         pwm.data.properties.pwmChannel === 'A'
           ? 'PWM_CHAN_A'
           : pwm.data.properties.pwmChannel === 'B'
             ? 'PWM_CHAN_B'
             : `pwm_gpio_to_channel(${gp}u)`;
-      periphLines.push(`    { // ${pwm.data.instanceName}`);
+      periphLines.push(`    { // ${pwm.data.instanceName}${pwm.data.properties.frequencyLabel ? ` (${pwm.data.properties.frequencyLabel})` : ''}`);
       periphLines.push(`        gpio_set_function(${gp}u, GPIO_FUNC_PWM);`);
       periphLines.push(`        uint slice = pwm_gpio_to_slice_num(${gp}u);`);
+      if (clkDiv !== null) {
+        periphLines.push(`        pwm_set_clkdiv(slice, ${clkDiv.toFixed(4)}f);`);
+      }
       periphLines.push(`        pwm_set_wrap(slice, ${wrap}u);`);
       periphLines.push(`        pwm_set_chan_level(slice, ${chanExpr}, ${level}u);`);
       periphLines.push(`        pwm_set_enabled(slice, true);`);
@@ -443,9 +460,30 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     for (let p = 12; p <= 15; p++) peripheralGp.add(p);
   }
 
+  interface CtrlOutSpec {
+    gp: number;
+    name: string;
+    ctrlName: string;
+    mode: 'TOGGLE' | 'STATIC_HIGH' | 'STATIC_LOW' | 'PULSE';
+    intervalMs: number;
+    pulseMs: number;
+    activeHigh: boolean;
+  }
+
+  interface DffLatchSpec {
+    outGp: number;
+    inGp: number;
+    pullUp: boolean;
+    triggerEdge: 'RISING' | 'FALLING';
+    dffName: string;
+    inName: string;
+    outName: string;
+  }
+
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
-  const blinkPins: Array<{ gp: number; name: string }> = [];
+  const ctrlOutputs: CtrlOutSpec[] = [];
   const mirrorPins: Array<{ outGp: number; inGp: number; invert: boolean; name: string }> = [];
+  const dffLatches: DffLatchSpec[] = [];
   const seenOutGp = new Set<number>();
 
   for (const edge of graph.edges) {
@@ -457,7 +495,38 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
 
     if (src.data.catalogId === 'control_reg') {
       seenOutGp.add(outGp);
-      blinkPins.push({ gp: outGp, name: tgt.data.instanceName });
+      const sp = src.data.properties;
+      const intervalMs = Math.min(60000, Math.max(10, Math.round(sp.toggleIntervalMs ?? 500)));
+      const pulseMs = Math.min(intervalMs, Math.max(5, Math.round(sp.pulseWidthMs ?? 100)));
+      ctrlOutputs.push({
+        gp: outGp,
+        name: tgt.data.instanceName,
+        ctrlName: src.data.instanceName,
+        mode: sp.outputMode || 'TOGGLE',
+        intervalMs,
+        pulseMs,
+        activeHigh: sp.activeLevel !== 'LOW',
+      });
+    } else if (src.data.shape === 'dff') {
+      const dEdge = graph.edges.find(
+        (e) => e.target === src.id && (e.targetHandle === 'd' || e.data?.signal !== 'clock'),
+      );
+      const inNode = dEdge ? nodeById.get(dEdge.source) : undefined;
+      if (inNode && inNode.data.shape === 'pin' && inNode.data.properties.direction === 'IN') {
+        const inGp = getPinNumber(inNode);
+        if (inGp !== null) {
+          seenOutGp.add(outGp);
+          dffLatches.push({
+            outGp,
+            inGp,
+            pullUp: inNode.data.properties.pullMode === 'PULL_UP',
+            triggerEdge: src.data.properties.triggerEdge === 'FALLING' ? 'FALLING' : 'RISING',
+            dffName: src.data.instanceName,
+            inName: inNode.data.instanceName,
+            outName: tgt.data.instanceName,
+          });
+        }
+      }
     } else if (src.data.shape === 'pin' && src.data.properties.direction === 'IN') {
       const inGp = getPinNumber(src);
       if (inGp !== null) {
@@ -470,6 +539,17 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
         });
       }
     }
+  }
+
+  const hasTimedCtrl = ctrlOutputs.some((c) => c.mode === 'TOGGLE' || c.mode === 'PULSE');
+  const hasDff = dffLatches.length > 0;
+  const hasMainTimer = hasTimedCtrl || hasDff;
+  const minInterval = ctrlOutputs
+    .filter((c) => c.mode === 'TOGGLE' || c.mode === 'PULSE')
+    .reduce((acc, c) => Math.min(acc, c.mode === 'PULSE' ? Math.min(c.intervalMs, c.pulseMs) : c.intervalMs), 50);
+  let loopSleepMs = hasTimedCtrl ? Math.max(5, Math.min(50, Math.floor(minInterval / 2))) : 50;
+  if (hasDff) {
+    loopSleepMs = Math.min(loopSleepMs, 10);
   }
 
   const mainLines = [
@@ -494,37 +574,99 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     ``,
     `    printf("[RP2350] Booted %s (%s @ %u MHz)\\n", "${graph.name}", RP2350_TARGET_ARCH, RP2350_SYS_CLOCK_MHZ);`,
     ``,
-    `    uint32_t tick = 0u;`,
   );
-  if (blinkPins.length > 0) {
-    mainLines.push(`    bool blink_state = false;`);
+
+  // Static control_reg outputs are applied immediately on boot
+  for (const co of ctrlOutputs) {
+    if (co.mode === 'STATIC_HIGH' || co.mode === 'STATIC_LOW') {
+      const logicalOn = co.mode === 'STATIC_HIGH';
+      const phys = co.activeHigh ? logicalOn : !logicalOn;
+      mainLines.push(`    gpio_put(${co.gp}u, ${phys ? 'true' : 'false'}); // ${co.ctrlName} -> ${co.name} (${co.mode}${co.activeHigh ? '' : ', active-low'})`);
+    }
   }
+
+  mainLines.push(`    uint32_t tick = 0u;`);
+  ctrlOutputs.forEach((co, idx) => {
+    if (co.mode === 'TOGGLE') {
+      mainLines.push(`    bool ctrl_${idx}_state = false;`);
+      mainLines.push(`    uint32_t ctrl_${idx}_last_ms = 0u; // ${co.ctrlName} interval: ${co.intervalMs} ms`);
+    }
+  });
+  dffLatches.forEach((dl, idx) => {
+    mainLines.push(`    bool dff_${idx}_q = false;`);
+    mainLines.push(`    bool dff_${idx}_raw_prev = false;`);
+    mainLines.push(`    bool dff_${idx}_debounced = false;`);
+    mainLines.push(`    uint32_t dff_${idx}_edge_ms = 0u; // ${dl.dffName}: ${dl.inName} -> ${dl.outName} (${dl.triggerEdge}, ${dl.pullUp ? 'PULL_UP' : 'PULL_DOWN/HIGH'})`);
+  });
+  if (hasMainTimer) {
+    mainLines.push(`    uint32_t last_tel_ms = 0u;`);
+  }
+
   mainLines.push(`    while (true) {`);
   if (wdtNodes.length > 0) {
     mainLines.push(`        watchdog_update();`);
   }
-  if (blinkPins.length > 0) {
-    mainLines.push(`        if ((tick % 10u) == 0u) {`);
-    mainLines.push(`            blink_state = !blink_state;`);
-    for (const bp of blinkPins) {
-      mainLines.push(`            gpio_put(${bp.gp}u, blink_state); // ${bp.name} (1 Hz blink)`);
-    }
-    mainLines.push(`        }`);
+  if (hasMainTimer) {
+    mainLines.push(`        uint32_t now_ms = to_ms_since_boot(get_absolute_time());`);
   }
+  ctrlOutputs.forEach((co, idx) => {
+    if (co.mode === 'TOGGLE') {
+      mainLines.push(`        if ((now_ms - ctrl_${idx}_last_ms) >= ${co.intervalMs}u) {`);
+      mainLines.push(`            ctrl_${idx}_last_ms = now_ms;`);
+      mainLines.push(`            ctrl_${idx}_state = !ctrl_${idx}_state;`);
+      mainLines.push(`            gpio_put(${co.gp}u, ${co.activeHigh ? `ctrl_${idx}_state` : `!ctrl_${idx}_state`}); // ${co.ctrlName} -> ${co.name} (TOGGLE ${co.intervalMs} ms)`);
+      mainLines.push(`        }`);
+    } else if (co.mode === 'PULSE') {
+      mainLines.push(`        {`);
+      mainLines.push(`            bool pulse_on = (now_ms % ${co.intervalMs}u) < ${co.pulseMs}u;`);
+      mainLines.push(`            gpio_put(${co.gp}u, ${co.activeHigh ? 'pulse_on' : '!pulse_on'}); // ${co.ctrlName} -> ${co.name} (PULSE ${co.pulseMs}/${co.intervalMs} ms)`);
+      mainLines.push(`        }`);
+    }
+  });
+  dffLatches.forEach((dl, idx) => {
+    const readExpr = dl.pullUp ? `!gpio_get(${dl.inGp}u)` : `gpio_get(${dl.inGp}u)`;
+    const edgeCond = dl.triggerEdge === 'FALLING' ? `!dff_${idx}_debounced` : `dff_${idx}_debounced`;
+    mainLines.push(
+      `        {`,
+      `            bool dff_${idx}_in = ${readExpr}; // ${dl.inName} (${dl.pullUp ? 'active-low PULL_UP' : 'active-high'})`,
+      `            if (dff_${idx}_in != dff_${idx}_raw_prev) {`,
+      `                dff_${idx}_raw_prev = dff_${idx}_in;`,
+      `                dff_${idx}_edge_ms = now_ms;`,
+      `            }`,
+      `            if ((now_ms - dff_${idx}_edge_ms) >= 20u && dff_${idx}_in != dff_${idx}_debounced) {`,
+      `                dff_${idx}_debounced = dff_${idx}_in;`,
+      `                if (${edgeCond}) { // ${dl.dffName} toggle on ${dl.triggerEdge} edge`,
+      `                    dff_${idx}_q = !dff_${idx}_q;`,
+      `                    gpio_put(${dl.outGp}u, dff_${idx}_q); // ${dl.outName}`,
+      `                }`,
+      `            }`,
+      `        }`,
+    );
+  });
   for (const mp of mirrorPins) {
     mainLines.push(
       `        gpio_put(${mp.outGp}u, ${mp.invert ? '!' : ''}gpio_get(${mp.inGp}u)); // ${mp.name}`
     );
   }
-  mainLines.push(
-    adcNodes.length > 0 ? `        uint16_t adc_raw = adc_read();` : `        uint16_t adc_raw = 0u;`,
-    `        schematic_emit_telemetry(tick, adc_raw);`,
-    `        tick++;`,
-    `        sleep_ms(50);`,
-    `    }`,
-    `    return 0;`,
-    `}`,
-  );
+  if (hasMainTimer) {
+    mainLines.push(
+      `        if ((now_ms - last_tel_ms) >= 50u) {`,
+      `            last_tel_ms = now_ms;`,
+      adcNodes.length > 0 ? `            uint16_t adc_raw = adc_read();` : `            uint16_t adc_raw = 0u;`,
+      `            schematic_emit_telemetry(tick, adc_raw);`,
+      `            tick++;`,
+      `        }`,
+      `        sleep_ms(${loopSleepMs}u);`,
+    );
+  } else {
+    mainLines.push(
+      adcNodes.length > 0 ? `        uint16_t adc_raw = adc_read();` : `        uint16_t adc_raw = 0u;`,
+      `        schematic_emit_telemetry(tick, adc_raw);`,
+      `        tick++;`,
+      `        sleep_ms(50u);`,
+    );
+  }
+  mainLines.push(`    }`, `    return 0;`, `}`);
 
   return {
     cmakeLists: cmakeLines.join('\n'),

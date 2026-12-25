@@ -120,6 +120,10 @@ export interface SchematicNodeData {
     hysteresis?: string;
     bitWidth?: number;
     initialValue?: number;
+    outputMode?: 'TOGGLE' | 'STATIC_HIGH' | 'STATIC_LOW' | 'PULSE';
+    toggleIntervalMs?: number;
+    pulseWidthMs?: number;
+    activeLevel?: 'HIGH' | 'LOW';
     coreMode?: string;
     notes?: string;
   };

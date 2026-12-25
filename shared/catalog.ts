@@ -635,7 +635,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
     label: 'Control_Reg',
     category: 'Analog & Digital Glue',
     iconKey: 'sliders',
-    description: 'Software-writable control bit register',
+    description: 'Software-writable control register (LED toggle, pulse, or static output)',
     template: {
       instanceName: 'Control_Reg_1',
       subtitle: 'Control Reg',
@@ -649,7 +649,14 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'c0', label: 'control_0', side: 'right', signal: 'digital' },
         { id: 'c1', label: 'control_1', side: 'right', signal: 'digital' },
       ],
-      properties: { bitWidth: 2, initialValue: 0 },
+      properties: {
+        bitWidth: 2,
+        initialValue: 0,
+        outputMode: 'TOGGLE',
+        toggleIntervalMs: 500,
+        pulseWidthMs: 100,
+        activeLevel: 'HIGH',
+      },
     },
   },
   {

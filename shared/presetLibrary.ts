@@ -152,7 +152,14 @@ const blinkOnboardLed = mkPreset({
       instanceName: 'Control_LED',
       subtitle: 'LED Toggle Reg',
       outputs: [{ id: 'c0', label: 'led_en', side: 'right', signal: 'digital' }],
-      properties: { bitWidth: 2, initialValue: 1 },
+      properties: {
+        bitWidth: 2,
+        initialValue: 1,
+        outputMode: 'TOGGLE',
+        toggleIntervalMs: 500,
+        pulseWidthMs: 100,
+        activeLevel: 'HIGH',
+      },
     }),
     mkPin('pin_led', 'Pin_LED', 25, 'OUT', 496, 64, 'digital', 'green', { driveStrength: '4mA', slewRate: 'SLOW' }),
     mkNode('core_1', 'core_config', 240, 128, {
@@ -521,6 +528,14 @@ const watchdogSafeHeartbeat = mkPreset({
         { id: 'c0', label: 'wdt_kick', side: 'right', signal: 'digital' },
         { id: 'c1', label: 'led_ok', side: 'right', signal: 'digital' },
       ],
+      properties: {
+        bitWidth: 2,
+        initialValue: 1,
+        outputMode: 'TOGGLE',
+        toggleIntervalMs: 250,
+        pulseWidthMs: 50,
+        activeLevel: 'HIGH',
+      },
     }),
     mkNode('wdt_1', 'watchdog_reset', 272, 144, {
       instanceName: 'Watchdog_Sup',
