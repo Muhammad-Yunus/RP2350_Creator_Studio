@@ -12,18 +12,18 @@ function estimateNodeSize(node: SchematicNode): { w: number; h: number } {
   }
 
   const shape = node.data?.shape;
-  if (shape === 'pin') return { w: 132, h: 26 };
-  if (shape === 'isr') return { w: 152, h: 26 };
-  if (shape === 'opamp' || shape === 'comparator') return { w: 108, h: 86 };
-  if (shape === 'amux') return { w: 78, h: 96 };
-  if (shape === 'gate_and' || shape === 'gate_or' || shape === 'gate_xor' || shape === 'gate_not') return { w: 76, h: 54 };
-  if (shape === 'resistor' || shape === 'thermistor') return { w: 96, h: 52 };
-  if (shape === 'vref') return { w: 96, h: 36 };
-  if (shape === 'dff') return { w: 78, h: 84 };
-  if (shape === 'lut') return { w: 124, h: 94 };
+  if (shape === 'pin') return { w: 176, h: 32 };
+  if (shape === 'isr') return { w: 176, h: 32 };
+  if (shape === 'opamp' || shape === 'comparator') return { w: 112, h: 96 };
+  if (shape === 'amux') return { w: 80, h: 128 };
+  if (shape === 'gate_and' || shape === 'gate_or' || shape === 'gate_xor' || shape === 'gate_not') return { w: 80, h: 64 };
+  if (shape === 'resistor' || shape === 'thermistor') return { w: 96, h: 64 };
+  if (shape === 'vref') return { w: 128, h: 32 };
+  if (shape === 'dff') return { w: 80, h: 96 };
+  if (shape === 'lut') return { w: 128, h: 128 };
 
   const rows = Math.max(node.data?.inputs?.length || 0, node.data?.outputs?.length || 0, 1);
-  return { w: 168, h: 45 + Math.max(60, rows * 30 + 12) };
+  return { w: 176, h: 48 + rows * 32 };
 }
 
 export function OrthogonalEdge({
@@ -53,10 +53,10 @@ export function OrthogonalEdge({
       };
     });
 
-    // Deterministic slight lane offset per edge id so parallel vertical trunks stay legible
+    // Deterministic grid-aligned lane offset per edge id (multiples of 16px)
     let hash = 0;
     for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
-    const laneOffset = ((Math.abs(hash) % 5) - 2) * 8;
+    const laneOffset = ((Math.abs(hash) % 3) - 1) * 16;
 
     return routeOrthogonalEdge({
       sourceX,

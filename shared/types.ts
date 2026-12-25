@@ -97,12 +97,29 @@ export interface SchematicNodeData {
     voltageRef?: string;
     resolutionBits?: number;
     sampleRateKsps?: number;
+    adcChannel?: number;
     dmaChannel?: number;
+    transferSize?: 'DMA_SIZE_8' | 'DMA_SIZE_16' | 'DMA_SIZE_32';
     pwmSlice?: number;
+    pwmChannel?: 'A' | 'B';
+    pwmWrap?: number;
     truthTable?: string;
     protocol?: string;
+    uartBaudRate?: number;
+    uartTxPin?: number;
+    uartRxPin?: number;
     direction?: 'IN' | 'OUT' | 'BIDIR';
+    pullMode?: 'NONE' | 'PULL_UP' | 'PULL_DOWN';
+    driveStrength?: '2mA' | '4mA' | '8mA' | '12mA';
+    slewRate?: 'SLOW' | 'FAST';
     interruptPriority?: number;
+    edgeTrigger?: 'RISE' | 'FALL' | 'BOTH' | 'LEVEL_HIGH' | 'LEVEL_LOW';
+    watchdogTimeoutMs?: number;
+    triggerEdge?: 'RISING' | 'FALLING';
+    gain?: string;
+    hysteresis?: string;
+    bitWidth?: number;
+    initialValue?: number;
     coreMode?: string;
     notes?: string;
   };
@@ -200,12 +217,15 @@ export interface ProjectSummary {
   updatedAt: string;
 }
 
+export type PresetDifficulty = 'simple' | 'intermediate' | 'advance';
+
 export interface PresetRecord {
   id: string;
   slug: string;
   name: string;
   description: string;
   category: string;
+  difficulty?: PresetDifficulty;
   architecture: ArchitectureTarget;
   graph: ProjectGraph;
 }

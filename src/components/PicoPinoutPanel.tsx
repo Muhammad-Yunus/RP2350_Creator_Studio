@@ -1,4 +1,4 @@
-import { Lock, RefreshCw, Unlock } from 'lucide-react';
+import { Lock, PanelLeftClose, PanelLeftOpen, RefreshCw, Unlock } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore.ts';
 
 interface PinLabelDef {
@@ -68,6 +68,8 @@ export function PicoPinoutPanel() {
     resources,
     architecture,
     pinoutLocked,
+    pinoutPanelCollapsed,
+    setPinoutPanelCollapsed,
     setArchitecture,
     togglePinoutLocked,
     recomputeAnalysis,
@@ -127,11 +129,30 @@ export function PicoPinoutPanel() {
     );
   };
 
+  if (pinoutPanelCollapsed) {
+    return (
+      <aside className="w-[30px] bg-white border-r border-slate-200 flex flex-col items-center shrink-0 overflow-hidden select-none">
+        <button
+          type="button"
+          onClick={() => setPinoutPanelCollapsed(false)}
+          title="Expand Device Preview & Pinout Configurator"
+          aria-label="Expand Device Preview & Pinout Configurator"
+          className="w-full h-full py-3 flex flex-col items-center gap-2.5 text-slate-600 hover:text-[#C51A4A] hover:bg-[#FCE7ED]/50 transition-colors cursor-pointer"
+        >
+          <PanelLeftOpen className="w-3.5 h-3.5 shrink-0" />
+          <span className="[writing-mode:vertical-rl] rotate-180 font-display text-[10.5px] font-bold tracking-wider text-slate-700 whitespace-nowrap">
+            Device Preview &amp; Pinout Configurator
+          </span>
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="w-[300px] bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-hidden">
       {/* Header matching mockup */}
-      <div className="px-2.5 py-2 flex items-center justify-between gap-1.5 shrink-0">
-        <h2 className="font-display text-[10.5px] font-bold tracking-tight text-slate-900 leading-tight whitespace-nowrap">
+      <div className="px-2.5 py-2 flex items-center justify-between gap-1 shrink-0">
+        <h2 className="font-display text-[10.5px] font-bold tracking-tight text-slate-900 leading-tight truncate">
           Device Preview &amp; Pinout Configurator
         </h2>
         <div className="flex items-center gap-0.5 shrink-0">
@@ -156,6 +177,15 @@ export function PicoPinoutPanel() {
             title={pinoutLocked ? 'Unlock pin assignments' : 'Lock pin assignments'}
           >
             {pinoutLocked ? <Lock className="w-3.5 h-3.5 text-[#C51A4A]" /> : <Unlock className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPinoutPanelCollapsed(true)}
+            className="p-1 text-slate-500 hover:text-[#C51A4A] hover:bg-slate-100 rounded-[4px] cursor-pointer"
+            title="Collapse Device Preview & Pinout Configurator"
+            aria-label="Collapse Device Preview & Pinout Configurator"
+          >
+            <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

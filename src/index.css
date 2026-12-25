@@ -90,7 +90,7 @@ body,
 }
 
 .react-flow__handle:hover {
-  transform: scale(1.45);
+  scale: 1.45;
 }
 
 .react-flow__edge-path {

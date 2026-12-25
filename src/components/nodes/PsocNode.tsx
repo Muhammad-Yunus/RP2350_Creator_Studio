@@ -8,13 +8,27 @@ import {
 } from '../../../shared/types.ts';
 import { useStudioStore } from '../../store/useStudioStore.ts';
 
+/**
+ * Exact 16px grid geometry contract shared with OrthogonalEdge.tsx and presets.
+ * Every outer node wrapper is borderless so Handle positions (left: 0, right: 0,
+ * top: 16 * k) land precisely on the 16px schematic grid intersections.
+ */
+export const BLOCK_WIDTH = 176; // 11 * 16
+export const PIN_WIDTH = 176;   // 11 * 16
+export const ISR_WIDTH = 176;   // 11 * 16
+
+export function getBlockHeight(inputCount: number, outputCount: number): number {
+  const rows = Math.max(inputCount, outputCount, 1);
+  return 48 + rows * 32; // header(32) + subtitle(16) + rows * 32
+}
+
 function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind']; accent: string }) {
   switch (kind) {
     case 'wave':
       return (
-        <svg viewBox="0 0 64 26" className="w-12 h-5 mx-auto">
+        <svg viewBox="0 0 64 24" className="w-11 h-5 mx-auto">
           <path
-            d="M4 20 L4 7 L14 7 L14 20 L24 20 L24 7 L34 7 L34 20 L44 20 L44 7 L54 7 L54 20 L60 20"
+            d="M4 19 L4 6 L14 6 L14 19 L24 19 L24 6 L34 6 L34 19 L44 19 L44 6 L54 6 L54 19 L60 19"
             fill="none"
             stroke={accent}
             strokeWidth="1.75"
@@ -33,15 +47,14 @@ function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind
       );
     case 'adc':
       return (
-        <div className="flex flex-col items-center justify-center leading-tight py-1">
-          <span className="font-mono text-[11px] font-semibold" style={{ color: accent }}>±ΔΣ</span>
-          <span className="text-[9px] text-slate-600 tabular-nums">12-bit</span>
-          <span className="text-[9px] text-slate-500 tabular-nums">500 ksps</span>
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <span className="font-mono text-[10px] font-semibold" style={{ color: accent }}>±ΔΣ</span>
+          <span className="text-[8.5px] text-slate-600 tabular-nums">12-bit</span>
         </div>
       );
     case 'pwm':
       return (
-        <svg viewBox="0 0 64 24" className="w-12 h-5 mx-auto">
+        <svg viewBox="0 0 64 24" className="w-11 h-4 mx-auto">
           <path
             d="M2 19 V6 H16 V19 H22 V6 H36 V19 H42 V6 H56 V19 H62"
             fill="none"
@@ -52,7 +65,7 @@ function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind
       );
     case 'dma':
       return (
-        <svg viewBox="0 0 54 26" className="w-12 h-6 mx-auto">
+        <svg viewBox="0 0 54 26" className="w-11 h-6 mx-auto">
           <path d="M6 8 H44 M38 3 L45 8 L38 13" fill="none" stroke={accent} strokeWidth="1.6" strokeLinecap="square" />
           <path d="M48 18 H10 M16 13 L9 18 L16 23" fill="none" stroke={accent} strokeWidth="1.6" strokeLinecap="square" opacity="0.75" />
         </svg>
@@ -78,7 +91,7 @@ function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind
       );
     case 'ws2812':
       return (
-        <svg viewBox="0 0 58 24" className="w-12 h-5 mx-auto">
+        <svg viewBox="0 0 58 24" className="w-11 h-5 mx-auto">
           <path d="M2 18 H8 V7 H14 V18 H22 V7 H32 V18 H38 V7 H44 V18 H56" fill="none" stroke={accent} strokeWidth="1.6" />
         </svg>
       );
@@ -132,148 +145,153 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
     }
   };
 
-  // --- PHYSICAL GPIO PIN TERMINAL (PSoC square cross-box) ---
+  // --- PHYSICAL GPIO PIN TERMINAL (176x32, handle centered at y=16) ---
   if (data.shape === 'pin') {
     const hasOut = data.outputs.length > 0;
     const hasIn = data.inputs.length > 0;
     const stroke = theme.accent;
+    const alignClass = hasOut && !hasIn ? 'justify-end' : hasIn && !hasOut ? 'justify-start' : 'justify-center';
     return (
-      <div className="schematic-selected-ring flex items-center gap-1.5 px-1 py-0.5 select-none">
+      <div className="schematic-selected-ring relative w-[176px] h-[32px] select-none">
+        <div className={`w-full h-full flex items-center gap-1.5 ${alignClass}`}>
+          {hasIn && (
+            <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
+              <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
+              <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
+              <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
+            </svg>
+          )}
+          <span className="font-mono text-[10px] font-medium text-slate-800 whitespace-nowrap truncate max-w-[144px] bg-white/95 px-1.5 h-[22px] leading-[20px] border border-slate-200 rounded-[2px]">
+            {data.instanceName}
+          </span>
+          {hasOut && !hasIn && (
+            <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
+              <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
+              <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
+              <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
+            </svg>
+          )}
+        </div>
         {hasIn && (
           <Handle
             type="target"
             position={Position.Left}
             id={data.inputs[0].id}
-            style={{ background: SIGNAL_COLORS[data.inputs[0].signal] || stroke, left: -5 }}
+            style={{ background: SIGNAL_COLORS[data.inputs[0].signal] || stroke, left: 0, top: 16 }}
           />
-        )}
-        {!hasOut && (
-          <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
-            <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
-            <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
-            <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
-          </svg>
-        )}
-        <span className="font-mono text-[10.5px] font-medium text-slate-800 whitespace-nowrap bg-white/90 px-1 border border-slate-200 rounded-[2px]">
-          {data.instanceName}
-        </span>
-        {hasOut && (
-          <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
-            <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
-            <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
-            <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
-          </svg>
         )}
         {hasOut && (
           <Handle
             type="source"
             position={Position.Right}
             id={data.outputs[0].id}
-            style={{ background: SIGNAL_COLORS[data.outputs[0].signal] || stroke, right: -5 }}
+            style={{ background: SIGNAL_COLORS[data.outputs[0].signal] || stroke, right: 0, top: 16 }}
           />
         )}
       </div>
     );
   }
 
-  // --- INTERRUPT FLAG (Crimson terminal marker) ---
+  // --- INTERRUPT FLAG (176x32, handle at left=0, top=16) ---
   if (data.shape === 'isr') {
     return (
-      <div className="schematic-selected-ring flex items-center gap-1.5 px-1 py-0.5 select-none">
+      <div className="schematic-selected-ring relative w-[176px] h-[32px] select-none">
+        <div className="w-full h-full flex items-center justify-start gap-1.5">
+          <div className="w-3.5 h-3.5 bg-[#DC2626] border border-[#991B1B] shrink-0" />
+          <span className="font-mono text-[10px] font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-1.5 h-[22px] leading-[20px] rounded-[2px] whitespace-nowrap truncate max-w-[152px]">
+            {data.instanceName}
+          </span>
+        </div>
         {data.inputs[0] && (
           <Handle
             type="target"
             position={Position.Left}
             id={data.inputs[0].id}
-            style={{ background: SIGNAL_COLORS.irq, left: -5 }}
+            style={{ background: SIGNAL_COLORS.irq, left: 0, top: 16 }}
           />
         )}
-        <div className="w-3.5 h-3.5 bg-[#DC2626] border border-[#991B1B] shrink-0" />
-        <span className="font-mono text-[10.5px] font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] px-1.5 py-0.5 rounded-[2px] whitespace-nowrap">
-          {data.instanceName}
-        </span>
       </div>
     );
   }
 
-  // --- OPAMP / COMPARATOR (Classic triangle symbol) ---
+  // --- OPAMP / COMPARATOR (112x96, handles at y=32, 64 / y=48) ---
   if (data.shape === 'opamp' || data.shape === 'comparator') {
     return (
-      <div className="schematic-selected-ring relative w-[108px] h-[86px] select-none">
+      <div className="schematic-selected-ring relative w-[112px] h-[96px] select-none">
         <div className="absolute -top-4 left-0 right-0 text-center text-[10.5px] font-semibold text-slate-800 whitespace-nowrap">
           {data.instanceName}
         </div>
-        <svg viewBox="0 0 108 86" className="w-full h-full overflow-visible">
+        <svg viewBox="0 0 112 96" className="w-full h-full overflow-visible">
           <polygon
-            points="14,10 92,43 14,76"
+            points="16,12 96,48 16,84"
             fill="#FEF3C7"
             stroke="#D97706"
             strokeWidth="2"
             strokeLinejoin="miter"
           />
-          <text x="22" y="34" fontSize="13" fontWeight="700" fill="#92400E">+</text>
-          <text x="23" y="61" fontSize="15" fontWeight="700" fill="#92400E">−</text>
+          <text x="24" y="36" fontSize="13" fontWeight="700" fill="#92400E">+</text>
+          <text x="25" y="68" fontSize="15" fontWeight="700" fill="#92400E">−</text>
           {data.shape === 'comparator' && (
-            <path d="M40 50 H48 V36 H56" fill="none" stroke="#92400E" strokeWidth="1.5" />
+            <path d="M40 56 H48 V40 H56" fill="none" stroke="#92400E" strokeWidth="1.5" />
           )}
-          <line x1="0" y1="29" x2="14" y2="29" stroke="#D97706" strokeWidth="1.6" />
-          <line x1="0" y1="57" x2="14" y2="57" stroke="#D97706" strokeWidth="1.6" />
-          <line x1="92" y1="43" x2="108" y2="43" stroke={data.shape === 'comparator' ? '#DC2626' : '#D97706'} strokeWidth="1.6" />
+          <line x1="0" y1="32" x2="16" y2="32" stroke="#D97706" strokeWidth="1.6" />
+          <line x1="0" y1="64" x2="16" y2="64" stroke="#D97706" strokeWidth="1.6" />
+          <line x1="96" y1="48" x2="112" y2="48" stroke={data.shape === 'comparator' ? '#DC2626' : '#D97706'} strokeWidth="1.6" />
         </svg>
         <Handle
           type="target"
           position={Position.Left}
           id={data.inputs[0]?.id || 'vp'}
-          style={{ top: 29, background: SIGNAL_COLORS.analog }}
+          style={{ left: 0, top: 32, background: SIGNAL_COLORS.analog }}
         />
         <Handle
           type="target"
           position={Position.Left}
           id={data.inputs[1]?.id || 'vn'}
-          style={{ top: 57, background: SIGNAL_COLORS.analog }}
+          style={{ left: 0, top: 64, background: SIGNAL_COLORS.analog }}
         />
         <Handle
           type="source"
           position={Position.Right}
           id={data.outputs[0]?.id || 'out'}
-          style={{ top: 43, background: SIGNAL_COLORS[data.outputs[0]?.signal || 'analog'] }}
+          style={{ right: 0, top: 48, background: SIGNAL_COLORS[data.outputs[0]?.signal || 'analog'] }}
         />
       </div>
     );
   }
 
-  // --- AMUX (Classic trapezoid symbol) ---
+  // --- AMUX (80x128, symmetric handles at y=32, 64, 96 / out y=64) ---
   if (data.shape === 'amux') {
     return (
-      <div className="schematic-selected-ring relative w-[78px] h-[96px] select-none">
+      <div className="schematic-selected-ring relative w-[80px] h-[128px] select-none">
         <div className="absolute -top-4 left-0 right-0 text-center text-[10.5px] font-semibold text-slate-800 whitespace-nowrap">
           {data.instanceName}
         </div>
-        <svg viewBox="0 0 78 96" className="w-full h-full overflow-visible">
+        <svg viewBox="0 0 80 128" className="w-full h-full overflow-visible">
           <polygon
-            points="12,8 66,22 66,74 12,88"
+            points="16,12 64,28 64,100 16,116"
             fill="#FEF3C7"
             stroke="#D97706"
             strokeWidth="2"
             strokeLinejoin="miter"
           />
-          <text x="19" y="30" fontSize="10" fontWeight="600" fill="#78350F">0</text>
-          <text x="19" y="54" fontSize="10" fontWeight="600" fill="#78350F">1</text>
-          <text x="19" y="75" fontSize="9.5" fontWeight="600" fill="#78350F">sel</text>
-          <line x1="0" y1="26" x2="12" y2="26" stroke="#D97706" strokeWidth="1.5" />
-          <line x1="0" y1="50" x2="12" y2="50" stroke="#D97706" strokeWidth="1.5" />
-          <line x1="0" y1="71" x2="12" y2="71" stroke="#10B981" strokeWidth="1.5" />
-          <line x1="66" y1="48" x2="78" y2="48" stroke="#D97706" strokeWidth="1.6" />
+          <text x="22" y="36" fontSize="10" fontWeight="600" fill="#78350F">0</text>
+          <text x="22" y="68" fontSize="10" fontWeight="600" fill="#78350F">1</text>
+          <text x="22" y="100" fontSize="9.5" fontWeight="600" fill="#78350F">sel</text>
+          <line x1="0" y1="32" x2="16" y2="32" stroke="#D97706" strokeWidth="1.6" />
+          <line x1="0" y1="64" x2="16" y2="64" stroke="#D97706" strokeWidth="1.6" />
+          <line x1="0" y1="96" x2="16" y2="96" stroke="#10B981" strokeWidth="1.6" />
+          <line x1="64" y1="64" x2="80" y2="64" stroke="#D97706" strokeWidth="1.6" />
         </svg>
-        <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'in0'} style={{ top: 26, background: SIGNAL_COLORS.analog }} />
-        <Handle type="target" position={Position.Left} id={data.inputs[1]?.id || 'in1'} style={{ top: 50, background: SIGNAL_COLORS.analog }} />
-        <Handle type="target" position={Position.Left} id={data.inputs[2]?.id || 'sel'} style={{ top: 71, background: SIGNAL_COLORS.digital }} />
-        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'out'} style={{ top: 48, background: SIGNAL_COLORS.analog }} />
+        <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'in0'} style={{ left: 0, top: 32, background: SIGNAL_COLORS.analog }} />
+        <Handle type="target" position={Position.Left} id={data.inputs[1]?.id || 'in1'} style={{ left: 0, top: 64, background: SIGNAL_COLORS.analog }} />
+        <Handle type="target" position={Position.Left} id={data.inputs[2]?.id || 'sel'} style={{ left: 0, top: 96, background: SIGNAL_COLORS.digital }} />
+        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'out'} style={{ right: 0, top: 64, background: SIGNAL_COLORS.analog }} />
       </div>
     );
   }
 
-  // --- IEEE LOGIC GATES (AND / OR / XOR / NOT) ---
+  // --- IEEE LOGIC GATES (80x64, handles at y=16,48 or y=32 / out y=32) ---
   if (
     data.shape === 'gate_and' ||
     data.shape === 'gate_or' ||
@@ -281,67 +299,76 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
     data.shape === 'gate_not'
   ) {
     return (
-      <div className="schematic-selected-ring relative w-[76px] h-[54px] select-none">
+      <div className="schematic-selected-ring relative w-[80px] h-[64px] select-none">
         <div className="absolute -top-4 left-0 right-0 text-center text-[10px] font-semibold text-slate-800 whitespace-nowrap">
           {data.instanceName}
         </div>
-        <svg viewBox="0 0 76 54" className="w-full h-full overflow-visible">
+        <svg viewBox="0 0 80 64" className="w-full h-full overflow-visible">
           {data.shape === 'gate_and' && (
-            <path d="M16 9 H36 A18 18 0 0 1 36 45 H16 Z" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
+            <path d="M16 10 H36 A22 22 0 0 1 36 54 H16 Z" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
           )}
           {data.shape === 'gate_or' && (
-            <path d="M14 9 Q26 27 14 45 H30 Q50 45 60 27 Q50 9 30 9 Z" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
+            <path d="M14 10 Q28 32 14 54 H32 Q52 54 64 32 Q52 10 32 10 Z" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
           )}
           {data.shape === 'gate_xor' && (
             <>
-              <path d="M9 9 Q21 27 9 45" fill="none" stroke="#334155" strokeWidth="1.8" />
-              <path d="M16 9 Q28 27 16 45 H30 Q50 45 60 27 Q50 9 30 9 Z" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
+              <path d="M8 10 Q22 32 8 54" fill="none" stroke="#334155" strokeWidth="1.8" />
+              <path d="M16 10 Q30 32 16 54 H32 Q52 54 64 32 Q52 10 32 10 Z" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
             </>
           )}
           {data.shape === 'gate_not' && (
             <>
-              <polygon points="16,9 52,27 16,45" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
-              <circle cx="56" cy="27" r="4" fill="#FFFFFF" stroke="#334155" strokeWidth="1.8" />
+              <polygon points="16,10 56,32 16,54" fill="#F4FBF8" stroke="#334155" strokeWidth="1.8" />
+              <circle cx="60" cy="32" r="4" fill="#FFFFFF" stroke="#334155" strokeWidth="1.8" />
             </>
           )}
           {data.shape === 'gate_not' ? (
-            <line x1="0" y1="27" x2="16" y2="27" stroke="#10B981" strokeWidth="1.5" />
+            <line x1="0" y1="32" x2="16" y2="32" stroke="#10B981" strokeWidth="1.6" />
           ) : (
             <>
-              <line x1="0" y1="18" x2="17" y2="18" stroke="#10B981" strokeWidth="1.5" />
-              <line x1="0" y1="36" x2="17" y2="36" stroke="#10B981" strokeWidth="1.5" />
+              <line x1="0" y1="16" x2="19" y2="16" stroke="#10B981" strokeWidth="1.6" />
+              <line x1="0" y1="48" x2="19" y2="48" stroke="#10B981" strokeWidth="1.6" />
             </>
           )}
-          <line x1={data.shape === 'gate_and' ? 54 : 60} y1="27" x2="76" y2="27" stroke={SIGNAL_COLORS[data.outputs[0]?.signal || 'digital']} strokeWidth="1.5" />
+          <line
+            x1={data.shape === 'gate_and' ? 58 : 64}
+            y1="32"
+            x2="80"
+            y2="32"
+            stroke={SIGNAL_COLORS[data.outputs[0]?.signal || 'digital']}
+            strokeWidth="1.6"
+          />
         </svg>
         {data.shape === 'gate_not' ? (
-          <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'a'} style={{ top: 27, background: SIGNAL_COLORS.digital }} />
+          <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'a'} style={{ left: 0, top: 32, background: SIGNAL_COLORS.digital }} />
         ) : (
           <>
-            <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'a'} style={{ top: 18, background: SIGNAL_COLORS.digital }} />
-            <Handle type="target" position={Position.Left} id={data.inputs[1]?.id || 'b'} style={{ top: 36, background: SIGNAL_COLORS.digital }} />
+            <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'a'} style={{ left: 0, top: 16, background: SIGNAL_COLORS.digital }} />
+            <Handle type="target" position={Position.Left} id={data.inputs[1]?.id || 'b'} style={{ left: 0, top: 48, background: SIGNAL_COLORS.digital }} />
           </>
         )}
         <Handle
           type="source"
           position={Position.Right}
           id={data.outputs[0]?.id || 'out'}
-          style={{ top: 27, background: SIGNAL_COLORS[data.outputs[0]?.signal || 'digital'] }}
+          style={{ right: 0, top: 32, background: SIGNAL_COLORS[data.outputs[0]?.signal || 'digital'] }}
         />
       </div>
     );
   }
 
-  // --- RESISTOR (Classic zigzag) ---
+  // --- RESISTOR / THERMISTOR (96x64, handles centered at y=32) ---
   if (data.shape === 'resistor' || data.shape === 'thermistor') {
     const isTherm = data.shape === 'thermistor';
     return (
-      <div className="schematic-selected-ring relative flex flex-col items-center select-none w-[96px] py-1">
-        <span className="text-[10px] font-semibold text-slate-800 whitespace-nowrap">{data.instanceName}</span>
-        <svg viewBox="0 0 96 34" className="w-[96px] h-[34px] overflow-visible">
-          <line x1="0" y1="17" x2="16" y2="17" stroke="#D97706" strokeWidth="1.6" />
+      <div className="schematic-selected-ring relative w-[96px] h-[64px] select-none">
+        <div className="absolute top-0 left-0 right-0 text-center text-[10px] font-semibold text-slate-800 whitespace-nowrap leading-[16px]">
+          {data.instanceName}
+        </div>
+        <svg viewBox="0 0 96 64" className="w-full h-full overflow-visible">
+          <line x1="0" y1="32" x2="16" y2="32" stroke="#D97706" strokeWidth="1.6" />
           <path
-            d="M16 17 L22 7 L30 27 L38 7 L46 27 L54 7 L62 27 L70 7 L76 17"
+            d="M16 32 L22 21 L30 43 L38 21 L46 43 L54 21 L62 43 L70 21 L76 32"
             fill="none"
             stroke="#475569"
             strokeWidth="1.8"
@@ -349,87 +376,103 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
           />
           {isTherm && (
             <>
-              <rect x="19" y="5" width="54" height="24" fill="#FEF3C7" fillOpacity="0.4" stroke="#D97706" strokeWidth="1.1" />
-              <line x1="20" y1="30" x2="72" y2="4" stroke="#7C3AED" strokeWidth="1.5" />
+              <rect x="19" y="19" width="54" height="26" fill="#FEF3C7" fillOpacity="0.4" stroke="#D97706" strokeWidth="1.1" />
+              <line x1="20" y1="46" x2="72" y2="18" stroke="#7C3AED" strokeWidth="1.5" />
             </>
           )}
-          <line x1="76" y1="17" x2="96" y2="17" stroke="#D97706" strokeWidth="1.6" />
+          <line x1="76" y1="32" x2="96" y2="32" stroke="#D97706" strokeWidth="1.6" />
         </svg>
-        <span className="font-mono text-[9.5px] text-slate-600">{data.properties.resistanceOhms || data.subtitle}</span>
-        <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'a'} style={{ top: 34, background: SIGNAL_COLORS.analog }} />
-        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'b'} style={{ top: 34, background: SIGNAL_COLORS.analog }} />
+        <div className="absolute bottom-0 left-0 right-0 text-center font-mono text-[9.5px] text-slate-600 leading-[16px] whitespace-nowrap">
+          {data.properties.resistanceOhms || data.subtitle}
+        </div>
+        <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'a'} style={{ left: 0, top: 32, background: SIGNAL_COLORS.analog }} />
+        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'b'} style={{ right: 0, top: 32, background: SIGNAL_COLORS.analog }} />
       </div>
     );
   }
 
-  // --- VREF ---
+  // --- VREF (128x32, handle at right=0, top=16) ---
   if (data.shape === 'vref') {
     return (
-      <div className="schematic-selected-ring relative flex items-center gap-1.5 px-2 py-1 bg-[#FFFDF5] border border-[#D97706] rounded-[2px] select-none">
-        <div className="w-2.5 h-2.5 border border-[#D97706] bg-[#FEF3C7]" />
-        <div className="leading-tight">
-          <div className="text-[10.5px] font-semibold text-slate-900">{data.instanceName}</div>
-          <div className="font-mono text-[9.5px] text-[#92400E]">{data.properties.voltageRef || data.subtitle}</div>
+      <div className="schematic-selected-ring relative w-[128px] h-[32px] select-none">
+        <div className="w-full h-full flex items-center gap-1.5 px-2 bg-[#FFFDF5] border border-[#D97706] rounded-[2px] box-border">
+          <div className="w-2.5 h-2.5 border border-[#D97706] bg-[#FEF3C7] shrink-0" />
+          <div className="flex items-center gap-1.5 min-w-0 truncate">
+            <span className="text-[10.5px] font-semibold text-slate-900 truncate">{data.instanceName}</span>
+            <span className="font-mono text-[9px] text-[#92400E] shrink-0">
+              {data.properties.voltageRef || data.subtitle}
+            </span>
+          </div>
         </div>
-        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'out'} style={{ background: SIGNAL_COLORS.analog }} />
+        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'out'} style={{ right: 0, top: 16, background: SIGNAL_COLORS.analog }} />
       </div>
     );
   }
 
-  // --- DFF (D Flip-Flop) ---
+  // --- DFF (80x96, header=32, D=48, CLK=80, Q=48) ---
   if (data.shape === 'dff') {
     return (
-      <div className="schematic-selected-ring relative w-[78px] bg-[#F8FBFF] border-[1.5px] border-[#2563EB] rounded-[2px] select-none">
-        <div className="px-1.5 py-0.5 text-[10px] font-semibold text-center bg-[#DBEAFE] text-[#1E3A8A] border-b border-[#2563EB]">
-          {data.instanceName}
-        </div>
-        <div className="relative h-[58px] px-2 flex flex-col justify-between py-2 text-[10px] font-mono text-slate-700">
-          <div className="flex items-center justify-between">
-            <span>D</span>
-            <span>Q</span>
+      <div className="schematic-selected-ring relative w-[80px] h-[96px] select-none">
+        <div className="w-full h-full flex flex-col bg-[#F8FBFF] border-[1.5px] border-[#2563EB] rounded-[2px] box-border overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
+          <div className="h-[32px] px-1.5 flex items-center justify-center text-[10px] font-semibold bg-[#DBEAFE] text-[#1E3A8A] border-b border-[#2563EB] shrink-0 truncate">
+            {data.instanceName}
           </div>
-          <div className="flex items-center gap-0.5">
-            <span className="inline-block w-0 h-0 border-t-[4px] border-t-transparent border-b-[4px] border-b-transparent border-l-[6px] border-l-[#2563EB]" />
-            <span className="text-[9px]">CLK</span>
+          <div className="flex-1 flex flex-col px-2 text-[9.5px] font-mono text-slate-700">
+            <div className="h-[32px] flex items-center justify-between">
+              <span>D</span>
+              <span>Q</span>
+            </div>
+            <div className="h-[32px] flex items-center gap-0.5">
+              <span className="inline-block w-0 h-0 border-t-[4px] border-t-transparent border-b-[4px] border-b-transparent border-l-[6px] border-l-[#2563EB]" />
+              <span className="text-[9px]">CLK</span>
+            </div>
           </div>
         </div>
-        <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'd'} style={{ top: 36, background: SIGNAL_COLORS.digital }} />
-        <Handle type="target" position={Position.Left} id={data.inputs[1]?.id || 'clk'} style={{ top: 62, background: SIGNAL_COLORS.clock }} />
-        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'q'} style={{ top: 36, background: SIGNAL_COLORS.digital }} />
+        <Handle type="target" position={Position.Left} id={data.inputs[0]?.id || 'd'} style={{ left: 0, top: 48, background: SIGNAL_COLORS.digital }} />
+        <Handle type="target" position={Position.Left} id={data.inputs[1]?.id || 'clk'} style={{ left: 0, top: 80, background: SIGNAL_COLORS.clock }} />
+        <Handle type="source" position={Position.Right} id={data.outputs[0]?.id || 'q'} style={{ right: 0, top: 48, background: SIGNAL_COLORS.digital }} />
       </div>
     );
   }
 
-  // --- LUT (Look-Up Table with mini truth table) ---
+  // --- LUT (128x128, header=32, in0=48, in1=80, in2=112, out0=80) ---
   if (data.shape === 'lut') {
     const bits = (data.properties.truthTable || '0110').padEnd(4, '0').slice(0, 4);
     return (
-      <div className="schematic-selected-ring relative w-[124px] bg-[#F4FBF8] border-[1.5px] border-[#10B981] rounded-[2px] select-none">
-        <div className="px-2 py-0.5 text-[10.5px] font-semibold text-center bg-[#D1FAE5] text-[#064E3B] border-b border-[#10B981]">
-          {data.instanceName}
-        </div>
-        <div className="relative px-2 py-2 flex items-center justify-between gap-2 min-h-[68px]">
-          <div className="flex flex-col gap-1.5 text-[9.5px] font-mono text-slate-600">
-            {data.inputs.map((p) => (
-              <span key={p.id}>{p.label}</span>
-            ))}
+      <div className="schematic-selected-ring relative w-[128px] h-[128px] select-none">
+        <div className="w-full h-full flex flex-col bg-[#F4FBF8] border-[1.5px] border-[#10B981] rounded-[2px] box-border overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
+          <div className="h-[32px] px-2 flex items-center justify-center text-[10.5px] font-semibold bg-[#D1FAE5] text-[#064E3B] border-b border-[#10B981] shrink-0 truncate">
+            {data.instanceName}
           </div>
-          <div className="grid grid-cols-2 border border-[#10B981] bg-white font-mono text-[9.5px] text-slate-800 tabular-nums">
-            {bits.split('').map((b, i) => (
-              <span key={i} className="w-4 h-4 flex items-center justify-center border-[0.5px] border-emerald-200">
-                {b}
+          <div className="relative h-[96px] px-2 flex items-center justify-between gap-1">
+            <div className="flex flex-col text-[9.5px] font-mono text-slate-600 h-full">
+              {data.inputs.slice(0, 3).map((p) => (
+                <span key={p.id} className="h-[32px] flex items-center leading-none">
+                  {p.label}
+                </span>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 border border-[#10B981] bg-white font-mono text-[9.5px] text-slate-800 tabular-nums shrink-0">
+              {bits.split('').map((b, i) => (
+                <span key={i} className="w-4 h-4 flex items-center justify-center border-[0.5px] border-emerald-200">
+                  {b}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-col text-[9.5px] font-mono text-slate-600 text-right justify-center h-full">
+              <span className="h-[32px] flex items-center justify-end leading-none">
+                {data.outputs[0]?.label || 'out0'}
               </span>
-            ))}
+            </div>
           </div>
-          <div className="text-[9.5px] font-mono text-slate-600">{data.outputs[0]?.label || 'out0'}</div>
         </div>
-        {data.inputs.map((p, idx) => (
+        {data.inputs.slice(0, 3).map((p, idx) => (
           <Handle
             key={p.id}
             type="target"
             position={Position.Left}
             id={p.id}
-            style={{ top: 34 + idx * 17, background: SIGNAL_COLORS[p.signal] }}
+            style={{ left: 0, top: 48 + idx * 32, background: SIGNAL_COLORS[p.signal] }}
           />
         ))}
         {data.outputs.map((p, idx) => (
@@ -438,7 +481,7 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
             type="source"
             position={Position.Right}
             id={p.id}
-            style={{ top: 52 + idx * 16, background: SIGNAL_COLORS[p.signal] }}
+            style={{ right: 0, top: 80 + idx * 32, background: SIGNAL_COLORS[p.signal] }}
           />
         ))}
       </div>
@@ -446,99 +489,106 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
   }
 
   // --- STANDARD SHARP-CORNERED PSoC PERIPHERAL BLOCK ---
+  // Fixed 176px width (11*16), header=32px, subtitle=16px, body = rowCount * 32px.
+  // Every handle lands strictly at y = 64 + idx * 32 on the borderless outer wrapper.
   const rowCount = Math.max(data.inputs.length, data.outputs.length, 1);
-  const bodyMinH = Math.max(60, rowCount * 30 + 12);
+  const bodyH = rowCount * 32;
+  const totalH = 48 + bodyH;
 
   return (
     <div
       onDoubleClick={handleDoubleClick}
-      className="schematic-selected-ring rounded-[3px] border-[1.5px] select-none shadow-[0_1px_3px_rgba(15,23,42,0.08)] transition-shadow hover:shadow-[0_3px_8px_rgba(15,23,42,0.12)] min-w-[166px]"
-      style={{ borderColor: theme.border, backgroundColor: theme.bodyBg }}
+      className="schematic-selected-ring relative select-none"
+      style={{ width: BLOCK_WIDTH, height: totalH }}
       title={data.pioProgram ? 'Double-click to open in Visual PIO Studio' : undefined}
     >
-      {/* Colored Header Bar */}
       <div
-        className="px-2.5 h-[24px] border-b flex items-center justify-between gap-2 rounded-t-[2px]"
-        style={{ backgroundColor: theme.bg, borderColor: theme.border }}
+        className="w-full h-full flex flex-col rounded-[3px] border-[1.5px] box-border overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.08)] transition-shadow hover:shadow-[0_3px_8px_rgba(15,23,42,0.12)]"
+        style={{ borderColor: theme.border, backgroundColor: theme.bodyBg }}
       >
-        <span className="font-display text-[11px] font-bold leading-tight truncate" style={{ color: theme.text }}>
-          {data.instanceName}
-        </span>
-        {data.pioProgram && (
-          <span className="font-mono text-[8.5px] font-semibold px-1 bg-white/80 rounded-[2px]" style={{ color: theme.text }}>
-            {data.properties.pioBlock || data.pioProgram.pioBlock}
+        {/* Colored Header Bar (32px exact) */}
+        <div
+          className="px-2.5 h-[32px] border-b flex items-center justify-between gap-1.5 shrink-0 box-border"
+          style={{ backgroundColor: theme.bg, borderColor: theme.border }}
+        >
+          <span className="font-display text-[11px] font-bold leading-tight truncate" style={{ color: theme.text }}>
+            {data.instanceName}
           </span>
-        )}
-      </div>
-
-      {/* Subtitle */}
-      <div className="px-2.5 h-[18px] flex items-center justify-center text-[9.5px] text-slate-600 font-medium truncate">
-        {data.subtitle}
-      </div>
-
-      {/* Body: Left ports | Vector symbol | Right ports */}
-      <div className="relative px-2 py-1.5 flex items-center justify-between gap-2" style={{ minHeight: bodyMinH }}>
-        <div className="flex flex-col justify-around self-stretch text-[9.5px] font-mono text-slate-700 shrink-0">
-          {data.inputs.map((p) => (
-            <span key={p.id} className="leading-[14px] h-[14px] flex items-center">
-              {p.label}
+          {data.pioProgram && (
+            <span className="font-mono text-[8.5px] font-semibold px-1 bg-white/80 rounded-[2px] shrink-0" style={{ color: theme.text }}>
+              {data.properties.pioBlock || data.pioProgram.pioBlock}
             </span>
-          ))}
+          )}
         </div>
 
-        {showPreviews && (
-          <div className="flex-1 flex flex-col items-center justify-center px-1">
-            <InternalSymbol kind={data.symbolKind} accent={theme.accent} />
-            {data.properties.frequencyLabel && (
-              <span className="font-mono text-[9px] text-slate-600 mt-0.5 tabular-nums whitespace-nowrap">
-                {data.properties.frequencyLabel}
+        {/* Subtitle Bar (16px exact) */}
+        <div className="px-2 h-[16px] flex items-center justify-center text-[9px] text-slate-600 font-medium truncate shrink-0 leading-none">
+          {data.subtitle}
+        </div>
+
+        {/* Body (rowCount * 32px exact) */}
+        <div className="relative flex items-start justify-between px-2" style={{ height: bodyH }}>
+          {/* Left port labels aligned strictly to 32px slots */}
+          <div className="flex flex-col text-[9.5px] font-mono text-slate-700 shrink-0 z-10">
+            {data.inputs.map((p) => (
+              <span key={p.id} className="h-[32px] flex items-center leading-none whitespace-nowrap">
+                {p.label}
               </span>
-            )}
+            ))}
           </div>
-        )}
 
-        <div className="flex flex-col justify-around self-stretch text-[9.5px] font-mono text-slate-700 text-right shrink-0">
-          {data.outputs.map((p) => (
-            <span key={p.id} className="leading-[14px] h-[14px] flex items-center justify-end">
-              {p.label}
-            </span>
-          ))}
+          {/* Center vector symbol */}
+          {showPreviews && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-10">
+              <InternalSymbol kind={data.symbolKind} accent={theme.accent} />
+              {data.properties.frequencyLabel && rowCount >= 2 && (
+                <span className="font-mono text-[8.5px] text-slate-500 mt-0.5 tabular-nums whitespace-nowrap">
+                  {data.properties.frequencyLabel}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Right port labels aligned strictly to 32px slots */}
+          <div className="flex flex-col text-[9.5px] font-mono text-slate-700 text-right shrink-0 z-10">
+            {data.outputs.map((p) => (
+              <span key={p.id} className="h-[32px] flex items-center justify-end leading-none whitespace-nowrap">
+                {p.label}
+              </span>
+            ))}
+          </div>
         </div>
-
-        {/* Left Input Handles */}
-        {data.inputs.map((p, idx) => {
-          const offsetPct = data.inputs.length === 1 ? 50 : ((idx + 0.5) / data.inputs.length) * 100;
-          return (
-            <Handle
-              key={p.id}
-              type="target"
-              position={Position.Left}
-              id={p.id}
-              style={{
-                top: `${offsetPct}%`,
-                background: SIGNAL_COLORS[p.signal] || theme.accent,
-              }}
-            />
-          );
-        })}
-
-        {/* Right Output Handles */}
-        {data.outputs.map((p, idx) => {
-          const offsetPct = data.outputs.length === 1 ? 50 : ((idx + 0.5) / data.outputs.length) * 100;
-          return (
-            <Handle
-              key={p.id}
-              type="source"
-              position={Position.Right}
-              id={p.id}
-              style={{
-                top: `${offsetPct}%`,
-                background: SIGNAL_COLORS[p.signal] || theme.accent,
-              }}
-            />
-          );
-        })}
       </div>
+
+      {/* Left Input Handles (borderless outer coordinates -> exact 16px grid) */}
+      {data.inputs.map((p, idx) => (
+        <Handle
+          key={p.id}
+          type="target"
+          position={Position.Left}
+          id={p.id}
+          style={{
+            left: 0,
+            top: 64 + idx * 32,
+            background: SIGNAL_COLORS[p.signal] || theme.accent,
+          }}
+        />
+      ))}
+
+      {/* Right Output Handles (borderless outer coordinates -> exact 16px grid) */}
+      {data.outputs.map((p, idx) => (
+        <Handle
+          key={p.id}
+          type="source"
+          position={Position.Right}
+          id={p.id}
+          style={{
+            right: 0,
+            top: 64 + idx * 32,
+            background: SIGNAL_COLORS[p.signal] || theme.accent,
+          }}
+        />
+      ))}
     </div>
   );
 }

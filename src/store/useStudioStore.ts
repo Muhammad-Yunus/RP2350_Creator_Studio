@@ -68,6 +68,54 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+const UI_PREFS_KEY = 'rp2350_studio_ui_prefs_v1';
+
+interface UiPrefs {
+  pinoutPanelCollapsed: boolean;
+  libraryPanelCollapsed: boolean;
+  bottomPanelCollapsed: boolean;
+  bottomPanelHeight: number;
+  rightPanelWidth: number;
+}
+
+const DEFAULT_UI_PREFS: UiPrefs = {
+  pinoutPanelCollapsed: false,
+  libraryPanelCollapsed: false,
+  bottomPanelCollapsed: false,
+  bottomPanelHeight: 178,
+  rightPanelWidth: 264,
+};
+
+function loadUiPrefs(): UiPrefs {
+  if (typeof window === 'undefined') return DEFAULT_UI_PREFS;
+  try {
+    const raw = window.localStorage.getItem(UI_PREFS_KEY);
+    if (!raw) return DEFAULT_UI_PREFS;
+    const parsed = JSON.parse(raw) as Partial<UiPrefs>;
+    return {
+      pinoutPanelCollapsed: Boolean(parsed.pinoutPanelCollapsed),
+      libraryPanelCollapsed: Boolean(parsed.libraryPanelCollapsed),
+      bottomPanelCollapsed: Boolean(parsed.bottomPanelCollapsed),
+      bottomPanelHeight: Math.min(480, Math.max(96, Number(parsed.bottomPanelHeight) || DEFAULT_UI_PREFS.bottomPanelHeight)),
+      rightPanelWidth: Math.min(640, Math.max(240, Number(parsed.rightPanelWidth) || DEFAULT_UI_PREFS.rightPanelWidth)),
+    };
+  } catch {
+    return DEFAULT_UI_PREFS;
+  }
+}
+
+function saveUiPrefs(prefs: UiPrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore quota / storage errors
+  }
+}
+
+const initialUiPrefs = loadUiPrefs();
+
+
 interface StudioState {
   // Bootstrap state (no fake fallback)
   isBootstrapping: boolean;
@@ -109,6 +157,11 @@ interface StudioState {
   settingsOpen: boolean;
   newProjectOpen: boolean;
   helpOpen: boolean;
+  pinoutPanelCollapsed: boolean;
+  libraryPanelCollapsed: boolean;
+  bottomPanelCollapsed: boolean;
+  bottomPanelHeight: number;
+  rightPanelWidth: number;
 
   // Backend data
   projectsList: ProjectSummary[];
@@ -140,6 +193,11 @@ interface StudioState {
   setSettingsOpen: (v: boolean) => void;
   setNewProjectOpen: (v: boolean) => void;
   setHelpOpen: (v: boolean) => void;
+  setPinoutPanelCollapsed: (v: boolean) => void;
+  setLibraryPanelCollapsed: (v: boolean) => void;
+  setBottomPanelCollapsed: (v: boolean) => void;
+  setBottomPanelHeight: (h: number) => void;
+  setRightPanelWidth: (w: number) => void;
   setArchitecture: (arch: ArchitectureTarget) => void;
   setSysClockMhz: (mhz: number) => void;
   setStdioFlags: (usb: boolean, uart: boolean) => void;
@@ -257,6 +315,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   settingsOpen: false,
   newProjectOpen: false,
   helpOpen: false,
+  pinoutPanelCollapsed: initialUiPrefs.pinoutPanelCollapsed,
+  libraryPanelCollapsed: initialUiPrefs.libraryPanelCollapsed,
+  bottomPanelCollapsed: initialUiPrefs.bottomPanelCollapsed,
+  bottomPanelHeight: initialUiPrefs.bottomPanelHeight,
+  rightPanelWidth: initialUiPrefs.rightPanelWidth,
 
   projectsList: [],
   presetsList: [],
@@ -289,6 +352,63 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setSettingsOpen: (v) => set({ settingsOpen: v }),
   setNewProjectOpen: (v) => set({ newProjectOpen: v }),
   setHelpOpen: (v) => set({ helpOpen: v }),
+  setPinoutPanelCollapsed: (v) => {
+    set({ pinoutPanelCollapsed: v });
+    const s = get();
+    saveUiPrefs({
+      pinoutPanelCollapsed: v,
+      libraryPanelCollapsed: s.libraryPanelCollapsed,
+      bottomPanelCollapsed: s.bottomPanelCollapsed,
+      bottomPanelHeight: s.bottomPanelHeight,
+      rightPanelWidth: s.rightPanelWidth,
+    });
+  },
+  setLibraryPanelCollapsed: (v) => {
+    set({ libraryPanelCollapsed: v });
+    const s = get();
+    saveUiPrefs({
+      pinoutPanelCollapsed: s.pinoutPanelCollapsed,
+      libraryPanelCollapsed: v,
+      bottomPanelCollapsed: s.bottomPanelCollapsed,
+      bottomPanelHeight: s.bottomPanelHeight,
+      rightPanelWidth: s.rightPanelWidth,
+    });
+  },
+  setBottomPanelCollapsed: (v) => {
+    set({ bottomPanelCollapsed: v });
+    const s = get();
+    saveUiPrefs({
+      pinoutPanelCollapsed: s.pinoutPanelCollapsed,
+      libraryPanelCollapsed: s.libraryPanelCollapsed,
+      bottomPanelCollapsed: v,
+      bottomPanelHeight: s.bottomPanelHeight,
+      rightPanelWidth: s.rightPanelWidth,
+    });
+  },
+  setBottomPanelHeight: (h) => {
+    const clamped = Math.min(480, Math.max(96, Math.round(h)));
+    set({ bottomPanelHeight: clamped });
+    const s = get();
+    saveUiPrefs({
+      pinoutPanelCollapsed: s.pinoutPanelCollapsed,
+      libraryPanelCollapsed: s.libraryPanelCollapsed,
+      bottomPanelCollapsed: s.bottomPanelCollapsed,
+      bottomPanelHeight: clamped,
+      rightPanelWidth: s.rightPanelWidth,
+    });
+  },
+  setRightPanelWidth: (w) => {
+    const clamped = Math.min(640, Math.max(240, Math.round(w)));
+    set({ rightPanelWidth: clamped });
+    const s = get();
+    saveUiPrefs({
+      pinoutPanelCollapsed: s.pinoutPanelCollapsed,
+      libraryPanelCollapsed: s.libraryPanelCollapsed,
+      bottomPanelCollapsed: s.bottomPanelCollapsed,
+      bottomPanelHeight: s.bottomPanelHeight,
+      rightPanelWidth: clamped,
+    });
+  },
 
   setArchitecture: (arch) => {
     set({ architecture: arch, dirty: true });
@@ -296,7 +416,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   setSysClockMhz: (mhz) => {
-    set({ sysClockMhz: Math.min(200, Math.max(12, Math.round(mhz))), dirty: true });
+    set({ sysClockMhz: Math.min(250, Math.max(12, Math.round(mhz))), dirty: true });
   },
 
   setStdioFlags: (usb, uart) => {

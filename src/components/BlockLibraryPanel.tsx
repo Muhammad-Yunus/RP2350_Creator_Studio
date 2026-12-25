@@ -11,6 +11,8 @@ import {
   Grid2x2,
   MapPin,
   Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
   Radio,
   RotateCcw,
   Search,
@@ -54,7 +56,13 @@ function CatalogIcon({ iconKey }: { iconKey: string }) {
 }
 
 export function BlockLibraryPanel() {
-  const { searchQuery, setSearchQuery, addNodeFromCatalog } = useStudioStore();
+  const {
+    searchQuery,
+    setSearchQuery,
+    addNodeFromCatalog,
+    libraryPanelCollapsed,
+    setLibraryPanelCollapsed,
+  } = useStudioStore();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const q = searchQuery.trim().toLowerCase();
@@ -64,11 +72,41 @@ export function BlockLibraryPanel() {
     e.dataTransfer.effectAllowed = 'move';
   };
 
+  if (libraryPanelCollapsed) {
+    return (
+      <aside className="w-[30px] bg-white border-r border-slate-200 flex flex-col items-center shrink-0 overflow-hidden select-none">
+        <button
+          type="button"
+          onClick={() => setLibraryPanelCollapsed(false)}
+          title="Expand Block Library"
+          aria-label="Expand Block Library"
+          className="w-full h-full py-3 flex flex-col items-center gap-2.5 text-slate-600 hover:text-[#C51A4A] hover:bg-[#FCE7ED]/50 transition-colors cursor-pointer"
+        >
+          <PanelLeftOpen className="w-3.5 h-3.5 shrink-0" />
+          <span className="[writing-mode:vertical-rl] rotate-180 font-display text-[10.5px] font-bold tracking-widest uppercase text-slate-700 whitespace-nowrap">
+            BLOCK LIBRARY
+          </span>
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="w-[208px] bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-hidden">
-      <div className="px-3 pt-3 pb-2.5 shrink-0">
-        <div className="text-[11px] font-display font-bold tracking-wider uppercase text-slate-700 mb-2">
-          Block Library ({BLOCK_CATALOG.length})
+      <div className="px-3 pt-2.5 pb-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-1 mb-2">
+          <div className="text-[11px] font-display font-bold tracking-wider uppercase text-slate-700 truncate">
+            Block Library ({BLOCK_CATALOG.length})
+          </div>
+          <button
+            type="button"
+            onClick={() => setLibraryPanelCollapsed(true)}
+            className="p-1 text-slate-500 hover:text-[#C51A4A] hover:bg-slate-100 rounded-[4px] cursor-pointer shrink-0"
+            title="Collapse Block Library"
+            aria-label="Collapse Block Library"
+          >
+            <PanelLeftClose className="w-3.5 h-3.5" />
+          </button>
         </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />

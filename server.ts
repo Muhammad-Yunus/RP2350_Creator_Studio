@@ -340,6 +340,7 @@ async function startServer(): Promise<void> {
 
   // Presets
   app.get('/api/presets', (_req, res) => {
+    const difficultyById = new Map(BUILTIN_PRESETS.map((p) => [p.id, p.difficulty || 'intermediate']));
     const rows = db.select().from(presets).all();
     res.json({
       presets: rows.map((r) => ({
@@ -348,6 +349,7 @@ async function startServer(): Promise<void> {
         name: r.name,
         description: r.description,
         category: r.category,
+        difficulty: difficultyById.get(r.id) || 'intermediate',
         architecture: r.architecture,
         graph: JSON.parse(r.graphJson),
       })),

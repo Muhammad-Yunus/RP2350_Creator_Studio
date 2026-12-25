@@ -144,43 +144,48 @@ export function routeOrthogonalEdge(params: {
 
   // 1) Dead-straight horizontal wire (0 bends) if essentially level and clear
   if (Math.abs(sourceY - targetY) <= 2.5 && targetX > sourceX) {
-    const levelY = (sourceY + targetY) / 2;
+    const levelY = snap((sourceY + targetY) / 2);
     const pts = [
-      { x: sourceX, y: levelY },
-      { x: targetX, y: levelY },
+      { x: snap(sourceX), y: levelY },
+      { x: snap(targetX), y: levelY },
     ];
     if (isPolylineClear(pts, obstacles)) {
       return { path: pointsToSvgPath(pts), points: pts };
     }
   }
 
-  // 2) Clean 2-bend Z-channel for forward wires (tries midpoint + shifted corridors)
+  // 2) Clean 2-bend Z-channel for forward wires (tries grid-snapped midpoint + corridors)
   if (targetX >= sourceX + PORT_STUB * 1.5) {
-    const mid = (sourceX + targetX) / 2 + channelOffset;
-    const minX = sourceX + PORT_STUB;
-    const maxX = targetX - PORT_STUB;
+    const minX = Math.ceil((sourceX + PORT_STUB) / GRID) * GRID;
+    const maxX = Math.floor((targetX - PORT_STUB) / GRID) * GRID;
+    const mid = snap((sourceX + targetX) / 2 + snap(channelOffset));
     const candidateXs: number[] = [];
-
-    const clampedMid = Math.max(minX, Math.min(maxX, mid));
-    candidateXs.push(clampedMid);
-
-    // Try spaced channels across the gap to avoid overlapping parallel trunks or obstacles
-    const span = maxX - minX;
-    if (span >= 16) {
-      const steps = Math.min(12, Math.max(2, Math.floor(span / 16)));
-      for (let i = 1; i <= steps; i++) {
-        candidateXs.push(minX + (span * i) / (steps + 1));
+    const seen = new Set<number>();
+    const addCandidate = (raw: number) => {
+      const gx = snap(raw);
+      if (gx >= minX && gx <= maxX && !seen.has(gx)) {
+        seen.add(gx);
+        candidateXs.push(gx);
       }
-      // Also prefer channels close to source or target (cleaner CAD buses)
-      candidateXs.push(minX + 4, maxX - 4);
+    };
+
+    if (minX <= maxX) {
+      addCandidate(Math.max(minX, Math.min(maxX, mid)));
+      for (let gx = minX; gx <= maxX; gx += GRID) {
+        addCandidate(gx);
+      }
+    } else {
+      candidateXs.push(snap((sourceX + targetX) / 2));
     }
 
+    const sPt = { x: snap(sourceX), y: snap(sourceY) };
+    const tPt = { x: snap(targetX), y: snap(targetY) };
     for (const cx of candidateXs) {
       const pts = simplifyPolyline([
-        start,
-        { x: cx, y: sourceY },
-        { x: cx, y: targetY },
-        end,
+        sPt,
+        { x: cx, y: sPt.y },
+        { x: cx, y: tPt.y },
+        tPt,
       ]);
       if (isPolylineClear(pts, obstacles)) {
         return { path: pointsToSvgPath(pts), points: pts };
@@ -189,14 +194,23 @@ export function routeOrthogonalEdge(params: {
   }
 
   // 3) Clean 4-bend U-channel around source/target when target sits left of source
-  // (e.g. feedback wire from right side of a lower block to left side of an upper block)
-  const exitPt: Point = { x: sourceX + PORT_STUB, y: sourceY };
-  const enterPt: Point = { x: targetX - PORT_STUB, y: targetY };
+  const sPt: Point = { x: snap(sourceX), y: snap(sourceY) };
+  const tPt: Point = { x: snap(targetX), y: snap(targetY) };
+  const exitPt: Point = { x: sPt.x + PORT_STUB, y: sPt.y };
+  const enterPt: Point = { x: tPt.x - PORT_STUB, y: tPt.y };
 
   const sourceRect = nodes.find((n) => n.id === sourceId);
   const targetRect = nodes.find((n) => n.id === targetId);
   if (sourceRect && targetRect) {
     const candidateYs: number[] = [];
+    const seenY = new Set<number>();
+    const addY = (raw: number) => {
+      const gy = snap(raw);
+      if (!seenY.has(gy)) {
+        seenY.add(gy);
+        candidateYs.push(gy);
+      }
+    };
     const midBetweenVertical =
       sourceRect.y > targetRect.y + targetRect.h
         ? (targetRect.y + targetRect.h + sourceRect.y) / 2
@@ -204,22 +218,20 @@ export function routeOrthogonalEdge(params: {
           ? (sourceRect.y + sourceRect.h + targetRect.y) / 2
           : null;
     if (midBetweenVertical !== null) {
-      candidateYs.push(midBetweenVertical);
+      addY(midBetweenVertical);
     }
-    // Also try directly above/below both blocks
-    candidateYs.push(
-      Math.min(sourceRect.y, targetRect.y) - OBSTACLE_PAD - 8,
-      Math.max(sourceRect.y + sourceRect.h, targetRect.y + targetRect.h) + OBSTACLE_PAD + 8,
-    );
+    // Grid-snapped outer bypasses directly above/below both blocks
+    addY(Math.min(sourceRect.y, targetRect.y) - GRID * 2);
+    addY(Math.max(sourceRect.y + sourceRect.h, targetRect.y + targetRect.h) + GRID * 2);
 
     for (const cy of candidateYs) {
       const pts = simplifyPolyline([
-        start,
-        { x: exitPt.x, y: sourceY },
+        sPt,
+        { x: exitPt.x, y: sPt.y },
         { x: exitPt.x, y: cy },
         { x: enterPt.x, y: cy },
-        { x: enterPt.x, y: targetY },
-        end,
+        { x: enterPt.x, y: tPt.y },
+        tPt,
       ]);
       if (isPolylineClear(pts, allBodies)) {
         return { path: pointsToSvgPath(pts), points: pts };

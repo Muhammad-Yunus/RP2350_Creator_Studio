@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   ChevronDown,
@@ -110,6 +110,65 @@ function RealLogicTraceView({
   );
 }
 
+const CLOCK_PRESETS = [
+  { label: '12 MHz (Crystal)', hz: 12_000_000 },
+  { label: '48 MHz (USB / ADC)', hz: 48_000_000 },
+  { label: '96 MHz', hz: 96_000_000 },
+  { label: '120 MHz', hz: 120_000_000 },
+  { label: '125 MHz (RP2040 Compat)', hz: 125_000_000 },
+  { label: '133 MHz', hz: 133_000_000 },
+  { label: '150 MHz (RP2350 Default)', hz: 150_000_000 },
+  { label: '200 MHz (Overclock)', hz: 200_000_000 },
+  { label: '250 MHz (High Perf)', hz: 250_000_000 },
+];
+
+const CORE_MODES = [
+  'Dual Cortex-M33 (150 MHz)',
+  'Dual Hazard3 RISC-V (150 MHz)',
+  'Hybrid M33 + Hazard3',
+  'Single Cortex-M33 Low Power',
+];
+
+const PROTOCOL_OPTIONS_BY_CATALOG: Record<string, string[]> = {
+  hw_uart_spi_i2c: [
+    'UART0 115200 8N1',
+    'UART1 9600 8N1',
+    'UART1 115200 8N1',
+    'SPI0 10 MHz Mode 0',
+    'SPI1 20 MHz Mode 0',
+    'I2C0 400 kHz Fast',
+    'I2C1 100 kHz Standard',
+  ],
+  onewire_ir_dshot: ['DShot150', 'DShot300', 'DShot600', '1-Wire DS18B20', 'NEC IR 38 kHz'],
+  hstx_dvi: ['DVI 640x480@60Hz', 'DVI 320x240@60Hz', 'DVI 720p Reduced'],
+  pio_vga: ['VGA 640x480@60Hz', 'VGA 320x240@60Hz', 'SVGA 800x600@56Hz'],
+  st7789_spi: ['SPI 62.5 MHz (DMA)', 'SPI 31.25 MHz', 'SPI 15 MHz'],
+  tinyusb_cdc: ['CDC ACM 115200', 'CDC ACM Dual Port', 'CDC + MSC Composite'],
+  tinyusb_hid: ['HID Keyboard Boot', 'HID Mouse', 'HID Gamepad', 'CDC + HID Composite'],
+  security_trng: ['SHA-256 + TRNG', 'SHA-256 Only', 'TRNG Only'],
+  dma_channel: ['32-bit paced transfer', '16-bit paced transfer', '8-bit stream transfer', 'Ping-Pong Ring Buffer'],
+  ws2812_driver: ['WS2812B 800 kHz GRB', 'SK6812 800 kHz RGBW', 'WS2811 400 kHz RGB'],
+  pio_spi_qspi: ['I2S Stereo 48 kHz 16-bit', 'I2S Stereo 44.1 kHz 24-bit', 'SPI Master Mode 0', 'QSPI 4-bit Fast'],
+};
+
+const BAUD_RATE_OPTIONS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
+const PWM_FREQ_OPTIONS = ['50 Hz (Servo)', '490 Hz', '1 kHz', '10 kHz', '20 kHz', '25 kHz (Fan)', '50 kHz', '100 kHz'];
+const VREF_OPTIONS = ['1.024V', '1.25V', '2.048V', '2.50V', '3.00V', '3.30V'];
+const RESISTOR_OPTIONS = ['220Ω', '330Ω', '1K', '2.2K', '4.7K', '10K', '47K', '100K', '10kΩ NTC', '100kΩ NTC'];
+const LUT_PRESETS = [
+  { label: '0110 (XOR)', value: '0110' },
+  { label: '1000 (AND)', value: '1000' },
+  { label: '1110 (OR)', value: '1110' },
+  { label: '0111 (NAND)', value: '0111' },
+  { label: '0001 (NOR)', value: '0001' },
+  { label: '1001 (XNOR)', value: '1001' },
+];
+const PIO_CLKDIV_PRESETS = [1, 2, 4, 8, 12.5, 18.75, 25, 50, 100];
+const WATCHDOG_OPTIONS = [250, 500, 1000, 2000, 4000, 8000];
+
+const FIELD_CLS =
+  'w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A] disabled:bg-slate-100 disabled:text-slate-400';
+
 function ComponentPropertiesForm({
   selectedNode,
   compact,
@@ -134,6 +193,19 @@ function ComponentPropertiesForm({
       </div>
     );
   }
+
+  const p = selectedNode.data.properties;
+  const cat = selectedNode.data.catalogId;
+  const shape = selectedNode.data.shape;
+  const isClock = cat === 'clock_pll_sys' || cat === 'clock_pll_usb';
+  const isCore = cat === 'core_config';
+  const isWatchdog = cat === 'watchdog_reset';
+  const isAdc = cat === 'adc_sar' || selectedNode.data.symbolKind === 'adc';
+  const isPwm = cat === 'pwm_slice' || selectedNode.data.symbolKind === 'pwm';
+  const isDma = cat === 'dma_channel' || selectedNode.data.symbolKind === 'dma';
+  const isUartBlock = cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart';
+  const isReg = cat === 'control_reg' || cat === 'status_reg';
+  const protocolOptions = PROTOCOL_OPTIONS_BY_CATALOG[cat];
 
   return (
     <div className="space-y-2.5 text-[11.5px]">
@@ -162,7 +234,7 @@ function ComponentPropertiesForm({
           type="text"
           value={selectedNode.data.instanceName}
           onChange={(e) => onUpdateData(selectedNode.id, { instanceName: e.target.value })}
-          className="w-full px-2.5 py-1.5 font-mono text-[11.5px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A]"
+          className={FIELD_CLS}
         />
       </label>
 
@@ -178,60 +250,220 @@ function ComponentPropertiesForm({
         </label>
       )}
 
-      {selectedNode.data.pioProgram && (
+      {/* --- CLOCK SOURCE --- */}
+      {isClock && (
+        <label className="block">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Clock Frequency Preset</span>
+          <select
+            value={p.frequencyLabel || '150 MHz'}
+            onChange={(e) => {
+              const found = CLOCK_PRESETS.find((c) => `${c.hz / 1_000_000} MHz` === e.target.value);
+              onUpdateProperty(selectedNode.id, 'frequencyLabel', e.target.value);
+              if (found) onUpdateProperty(selectedNode.id, 'frequencyHz', found.hz);
+            }}
+            className={FIELD_CLS}
+          >
+            {CLOCK_PRESETS.map((c) => (
+              <option key={c.hz} value={`${c.hz / 1_000_000} MHz`}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {/* --- CORE CONFIG --- */}
+      {isCore && (
+        <label className="block">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Core Architecture Mode</span>
+          <select
+            value={p.coreMode || CORE_MODES[0]}
+            onChange={(e) => onUpdateProperty(selectedNode.id, 'coreMode', e.target.value)}
+            className={FIELD_CLS}
+          >
+            {CORE_MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {/* --- WATCHDOG --- */}
+      {isWatchdog && (
+        <label className="block">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Watchdog Timeout</span>
+          <select
+            value={p.watchdogTimeoutMs ?? 1000}
+            onChange={(e) => onUpdateProperty(selectedNode.id, 'watchdogTimeoutMs', Number(e.target.value))}
+            className={FIELD_CLS}
+          >
+            {WATCHDOG_OPTIONS.map((ms) => (
+              <option key={ms} value={ms}>
+                {ms} ms
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {/* --- PROTOCOL ENUM --- */}
+      {(protocolOptions || (!compact && p.protocol !== undefined)) && (
+        <label className="block">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Protocol / Mode</span>
+          {protocolOptions ? (
+            <select
+              value={p.protocol || protocolOptions[0]}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'protocol', e.target.value)}
+              className={FIELD_CLS}
+            >
+              {!protocolOptions.includes(p.protocol || '') && p.protocol && (
+                <option value={p.protocol}>{p.protocol}</option>
+              )}
+              {protocolOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="text"
+              value={p.protocol || ''}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'protocol', e.target.value)}
+              className={FIELD_CLS}
+            />
+          )}
+        </label>
+      )}
+
+      {/* --- UART / SERIAL --- */}
+      {!compact && isUartBlock && (
         <>
           <label className="block">
-            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">PIO Block</span>
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Baud Rate</span>
             <select
-              value={selectedNode.data.properties.pioBlock || selectedNode.data.pioProgram.pioBlock}
-              onChange={(e) => onUpdateProperty(selectedNode.id, 'pioBlock', e.target.value)}
-              className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A]"
+              value={p.uartBaudRate ?? 115200}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'uartBaudRate', Number(e.target.value))}
+              className={FIELD_CLS}
             >
-              <option value="PIO0">PIO0</option>
-              <option value="PIO1">PIO1</option>
-              <option value="PIO2">PIO2</option>
+              {BAUD_RATE_OPTIONS.map((b) => (
+                <option key={b} value={b}>
+                  {b} baud
+                </option>
+              ))}
             </select>
           </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">TX Pin</span>
+              <select
+                value={p.uartTxPin ?? 0}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'uartTxPin', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                {[0, 4, 8, 12, 16].map((gp) => (
+                  <option key={gp} value={gp}>
+                    GP{gp}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">RX Pin</span>
+              <select
+                value={p.uartRxPin ?? 1}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'uartRxPin', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                {[1, 5, 9, 13, 17].map((gp) => (
+                  <option key={gp} value={gp}>
+                    GP{gp}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </>
+      )}
 
-          <label className="block">
-            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">State Machine</span>
-            <select
-              value={selectedNode.data.properties.stateMachine || selectedNode.data.pioProgram.stateMachine}
-              onChange={(e) => onUpdateProperty(selectedNode.id, 'stateMachine', e.target.value)}
-              className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A]"
-            >
-              <option value="SM0">SM0</option>
-              <option value="SM1">SM1</option>
-              <option value="SM2">SM2</option>
-              <option value="SM3">SM3</option>
-            </select>
-          </label>
+      {/* --- PIO STATE MACHINE --- */}
+      {selectedNode.data.pioProgram && (
+        <>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">PIO Block</span>
+              <select
+                value={p.pioBlock || selectedNode.data.pioProgram.pioBlock}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'pioBlock', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="PIO0">PIO0</option>
+                <option value="PIO1">PIO1</option>
+                <option value="PIO2">PIO2</option>
+              </select>
+            </label>
 
-          <label className="block">
-            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Clock Div</span>
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              step={0.25}
-              value={selectedNode.data.properties.clockDiv ?? selectedNode.data.pioProgram.clockDiv}
-              onChange={(e) => onUpdateProperty(selectedNode.id, 'clockDiv', Math.max(1, Number(e.target.value) || 1))}
-              className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A]"
-            />
-          </label>
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">State Machine</span>
+              <select
+                value={p.stateMachine || selectedNode.data.pioProgram.stateMachine}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'stateMachine', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="SM0">SM0</option>
+                <option value="SM1">SM1</option>
+                <option value="SM2">SM2</option>
+                <option value="SM3">SM3</option>
+              </select>
+            </label>
+          </div>
 
-          <label className="block">
-            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">FIFO Join</span>
-            <select
-              value={selectedNode.data.properties.fifoJoin || selectedNode.data.pioProgram.fifoJoin}
-              onChange={(e) => onUpdateProperty(selectedNode.id, 'fifoJoin', e.target.value)}
-              className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A]"
-            >
-              <option value="NONE">NONE</option>
-              <option value="TX">TX</option>
-              <option value="RX">RX</option>
-            </select>
-          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Clock Div</span>
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                step={0.25}
+                value={p.clockDiv ?? selectedNode.data.pioProgram.clockDiv}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'clockDiv', Math.max(1, Number(e.target.value) || 1))}
+                className={FIELD_CLS}
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">FIFO Join</span>
+              <select
+                value={p.fifoJoin || selectedNode.data.pioProgram.fifoJoin}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'fifoJoin', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="NONE">NONE</option>
+                <option value="TX">TX</option>
+                <option value="RX">RX</option>
+              </select>
+            </label>
+          </div>
+
+          {!compact && (
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Clock Div Preset</span>
+              <select
+                value={String(p.clockDiv ?? selectedNode.data.pioProgram.clockDiv)}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'clockDiv', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                {PIO_CLKDIV_PRESETS.map((div) => (
+                  <option key={div} value={String(div)}>
+                    ÷ {div}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <button
             type="button"
@@ -244,7 +476,8 @@ function ComponentPropertiesForm({
         </>
       )}
 
-      {(selectedNode.data.properties.gpio !== undefined || selectedNode.data.shape === 'pin') && (
+      {/* --- GPIO PIN ASSIGNMENT (shared) --- */}
+      {(p.gpio !== undefined || shape === 'pin') && (
         <label className="block">
           <span className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 mb-1">
             <span>GPIO Pin Assignment</span>
@@ -256,9 +489,9 @@ function ComponentPropertiesForm({
           </span>
           <select
             disabled={pinoutLocked}
-            value={selectedNode.data.properties.gpio ?? 16}
+            value={p.gpio ?? 16}
             onChange={(e) => onUpdateProperty(selectedNode.id, 'gpio', Number(e.target.value))}
-            className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white disabled:bg-slate-100 disabled:text-slate-400"
+            className={FIELD_CLS}
           >
             {Array.from({ length: 29 }, (_, gp) => (
               <option key={gp} value={gp}>
@@ -271,83 +504,444 @@ function ComponentPropertiesForm({
         </label>
       )}
 
-      {!compact && selectedNode.data.shape === 'pin' && (
-        <label className="block">
-          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Direction</span>
-          <select
-            value={selectedNode.data.properties.direction || 'OUT'}
-            onChange={(e) => onUpdateProperty(selectedNode.id, 'direction', e.target.value)}
-            className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white"
-          >
-            <option value="OUT">Output</option>
-            <option value="IN">Input</option>
-            <option value="BIDIR">Bidirectional</option>
-          </select>
-        </label>
+      {/* --- GPIO PIN ELECTRICAL SETTINGS --- */}
+      {!compact && shape === 'pin' && (
+        <>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Direction</span>
+              <select
+                value={p.direction || 'OUT'}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'direction', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="OUT">Output</option>
+                <option value="IN">Input</option>
+                <option value="BIDIR">Bidirectional</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Pull Resistor</span>
+              <select
+                value={p.pullMode || 'NONE'}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'pullMode', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="NONE">None (Floating)</option>
+                <option value="PULL_UP">Pull-Up</option>
+                <option value="PULL_DOWN">Pull-Down</option>
+              </select>
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Drive Strength</span>
+              <select
+                value={p.driveStrength || '4mA'}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'driveStrength', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="2mA">2 mA</option>
+                <option value="4mA">4 mA</option>
+                <option value="8mA">8 mA</option>
+                <option value="12mA">12 mA</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Slew Rate</span>
+              <select
+                value={p.slewRate || 'SLOW'}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'slewRate', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="SLOW">Slow</option>
+                <option value="FAST">Fast</option>
+              </select>
+            </label>
+          </div>
+        </>
       )}
 
-      {selectedNode.data.properties.frequencyLabel !== undefined && (
+      {/* --- PWM SLICE --- */}
+      {isPwm && (
+        <>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">PWM Slice</span>
+              <select
+                value={p.pwmSlice ?? 7}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmSlice', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                {Array.from({ length: 12 }, (_, i) => (
+                  <option key={i} value={i}>
+                    Slice {i}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Channel</span>
+              <select
+                value={p.pwmChannel || 'B'}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmChannel', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="A">Channel A</option>
+                <option value="B">Channel B</option>
+              </select>
+            </label>
+          </div>
+          {!compact && (
+            <>
+              <label className="block">
+                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Frequency Preset</span>
+                <select
+                  value={PWM_FREQ_OPTIONS.find((f) => f.startsWith(p.frequencyLabel || '')) || PWM_FREQ_OPTIONS[5]}
+                  onChange={(e) =>
+                    onUpdateProperty(selectedNode.id, 'frequencyLabel', e.target.value.replace(/\s*\(.*\)$/, ''))
+                  }
+                  className={FIELD_CLS}
+                >
+                  {PWM_FREQ_OPTIONS.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Wrap Counter (TOP)</span>
+                <select
+                  value={p.pwmWrap ?? 1000}
+                  onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmWrap', Number(e.target.value))}
+                  className={FIELD_CLS}
+                >
+                  {[255, 500, 1000, 2000, 4095, 10000, 65535].map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+        </>
+      )}
+
+      {/* --- GENERIC FREQUENCY LABEL (non-clock, non-PWM) --- */}
+      {!isClock && !isPwm && p.frequencyLabel !== undefined && (
         <label className="block">
           <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Frequency</span>
           <input
             type="text"
-            value={selectedNode.data.properties.frequencyLabel}
+            value={p.frequencyLabel}
             onChange={(e) => onUpdateProperty(selectedNode.id, 'frequencyLabel', e.target.value)}
-            className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white"
+            className={FIELD_CLS}
           />
         </label>
       )}
 
-      {!compact && selectedNode.data.properties.dutyCycle !== undefined && (
+      {!compact && p.dutyCycle !== undefined && (
         <label className="block">
           <div className="flex justify-between text-[10.5px] font-medium text-slate-600 mb-1">
             <span>Duty Cycle</span>
-            <span className="font-mono tabular-nums">{selectedNode.data.properties.dutyCycle}%</span>
+            <span className="font-mono tabular-nums">{p.dutyCycle}%</span>
           </div>
           <input
             type="range"
             min={0}
             max={100}
-            value={selectedNode.data.properties.dutyCycle}
+            value={p.dutyCycle}
             onChange={(e) => onUpdateProperty(selectedNode.id, 'dutyCycle', Number(e.target.value))}
             className="w-full accent-[#C51A4A]"
           />
         </label>
       )}
 
-      {!compact && selectedNode.data.shape === 'lut' && (
+      {/* --- ADC SAR --- */}
+      {!compact && isAdc && (
+        <>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">ADC Input Channel</span>
+            <select
+              value={p.adcChannel ?? 0}
+              onChange={(e) => {
+                const ch = Number(e.target.value);
+                onUpdateProperty(selectedNode.id, 'adcChannel', ch);
+                if (ch <= 2) onUpdateProperty(selectedNode.id, 'gpio', 26 + ch);
+              }}
+              className={FIELD_CLS}
+            >
+              <option value={0}>ADC0 (GP26)</option>
+              <option value={1}>ADC1 (GP27)</option>
+              <option value={2}>ADC2 (GP28)</option>
+              <option value={4}>Internal Temp Sensor</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Resolution</span>
+              <select
+                value={p.resolutionBits ?? 12}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'resolutionBits', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                <option value={8}>8-bit</option>
+                <option value={10}>10-bit</option>
+                <option value={12}>12-bit</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Sample Rate</span>
+              <select
+                value={p.sampleRateKsps ?? 500}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'sampleRateKsps', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                <option value={50}>50 ksps</option>
+                <option value={100}>100 ksps</option>
+                <option value={250}>250 ksps</option>
+                <option value={500}>500 ksps</option>
+              </select>
+            </label>
+          </div>
+        </>
+      )}
+
+      {/* --- DMA CONTROLLER --- */}
+      {!compact && isDma && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">DMA Channel</span>
+            <select
+              value={p.dmaChannel ?? 0}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'dmaChannel', Number(e.target.value))}
+              className={FIELD_CLS}
+            >
+              {Array.from({ length: 16 }, (_, i) => (
+                <option key={i} value={i}>
+                  CH{i}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Transfer Width</span>
+            <select
+              value={p.transferSize || 'DMA_SIZE_32'}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'transferSize', e.target.value)}
+              className={FIELD_CLS}
+            >
+              <option value="DMA_SIZE_8">8-bit</option>
+              <option value="DMA_SIZE_16">16-bit</option>
+              <option value="DMA_SIZE_32">32-bit</option>
+            </select>
+          </label>
+        </div>
+      )}
+
+      {/* --- ISR FLAG --- */}
+      {!compact && shape === 'isr' && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Priority</span>
+            <select
+              value={p.interruptPriority ?? 1}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'interruptPriority', Number(e.target.value))}
+              className={FIELD_CLS}
+            >
+              <option value={0}>0 (Highest)</option>
+              <option value={1}>1 (High)</option>
+              <option value={2}>2 (Normal)</option>
+              <option value={3}>3 (Lowest)</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Edge Trigger</span>
+            <select
+              value={p.edgeTrigger || 'RISE'}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'edgeTrigger', e.target.value)}
+              className={FIELD_CLS}
+            >
+              <option value="RISE">Rising Edge</option>
+              <option value="FALL">Falling Edge</option>
+              <option value="BOTH">Both Edges</option>
+              <option value="LEVEL_HIGH">Level High</option>
+              <option value="LEVEL_LOW">Level Low</option>
+            </select>
+          </label>
+        </div>
+      )}
+
+      {/* --- DFF --- */}
+      {!compact && shape === 'dff' && (
         <label className="block">
-          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Truth Table (4 bits)</span>
-          <input
-            type="text"
-            maxLength={4}
-            value={selectedNode.data.properties.truthTable || '0110'}
-            onChange={(e) => onUpdateProperty(selectedNode.id, 'truthTable', e.target.value.replace(/[^01]/g, ''))}
-            className="w-full px-2.5 py-1.5 font-mono text-[11.5px] border border-slate-200 rounded-[6px] bg-white"
-          />
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Clock Trigger Edge</span>
+          <select
+            value={p.triggerEdge || 'RISING'}
+            onChange={(e) => onUpdateProperty(selectedNode.id, 'triggerEdge', e.target.value)}
+            className={FIELD_CLS}
+          >
+            <option value="RISING">Rising Edge (↑)</option>
+            <option value="FALLING">Falling Edge (↓)</option>
+          </select>
         </label>
       )}
 
-      {!compact && (selectedNode.data.shape === 'resistor' || selectedNode.data.shape === 'thermistor') && (
+      {/* --- CONTROL / STATUS REGISTER --- */}
+      {!compact && isReg && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Bit Width</span>
+            <select
+              value={p.bitWidth ?? 2}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'bitWidth', Number(e.target.value))}
+              className={FIELD_CLS}
+            >
+              <option value={2}>2-bit</option>
+              <option value={3}>3-bit</option>
+              <option value={4}>4-bit</option>
+              <option value={8}>8-bit</option>
+            </select>
+          </label>
+          {cat === 'control_reg' && (
+            <label className="block">
+              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Initial Value</span>
+              <select
+                value={p.initialValue ?? 0}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'initialValue', Number(e.target.value))}
+                className={FIELD_CLS}
+              >
+                <option value={0}>0x00</option>
+                <option value={1}>0x01</option>
+                <option value={2}>0x02</option>
+                <option value={3}>0x03</option>
+                <option value={255}>0xFF</option>
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+
+      {/* --- OPAMP / COMPARATOR --- */}
+      {!compact && shape === 'opamp' && (
+        <label className="block">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Amplifier Gain</span>
+          <select
+            value={p.gain || '1x (Buffer)'}
+            onChange={(e) => onUpdateProperty(selectedNode.id, 'gain', e.target.value)}
+            className={FIELD_CLS}
+          >
+            <option value="1x (Buffer)">1x (Buffer)</option>
+            <option value="2x">2x</option>
+            <option value="4x">4x</option>
+            <option value="8x">8x</option>
+            <option value="16x">16x</option>
+          </select>
+        </label>
+      )}
+      {!compact && shape === 'comparator' && (
+        <label className="block">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Hysteresis</span>
+          <select
+            value={p.hysteresis || '50mV'}
+            onChange={(e) => onUpdateProperty(selectedNode.id, 'hysteresis', e.target.value)}
+            className={FIELD_CLS}
+          >
+            <option value="0mV (Off)">0 mV (Off)</option>
+            <option value="20mV">20 mV</option>
+            <option value="50mV">50 mV</option>
+            <option value="100mV">100 mV</option>
+          </select>
+        </label>
+      )}
+
+      {/* --- LUT --- */}
+      {!compact && shape === 'lut' && (
+        <>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Truth Table Preset</span>
+            <select
+              value={LUT_PRESETS.some((l) => l.value === (p.truthTable || '0110')) ? p.truthTable || '0110' : ''}
+              onChange={(e) => {
+                if (e.target.value) onUpdateProperty(selectedNode.id, 'truthTable', e.target.value);
+              }}
+              className={FIELD_CLS}
+            >
+              <option value="">Custom</option>
+              {LUT_PRESETS.map((l) => (
+                <option key={l.value} value={l.value}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Truth Table (4 bits)</span>
+            <input
+              type="text"
+              maxLength={4}
+              value={p.truthTable || '0110'}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'truthTable', e.target.value.replace(/[^01]/g, ''))}
+              className={FIELD_CLS}
+            />
+          </label>
+        </>
+      )}
+
+      {/* --- RESISTOR / THERMISTOR --- */}
+      {!compact && (shape === 'resistor' || shape === 'thermistor') && (
         <label className="block">
           <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Resistance Value</span>
-          <input
-            type="text"
-            value={selectedNode.data.properties.resistanceOhms || '10K'}
+          <select
+            value={p.resistanceOhms || '10K'}
             onChange={(e) => onUpdateProperty(selectedNode.id, 'resistanceOhms', e.target.value)}
-            className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white"
-          />
+            className={FIELD_CLS}
+          >
+            {!RESISTOR_OPTIONS.includes(p.resistanceOhms || '') && p.resistanceOhms && (
+              <option value={p.resistanceOhms}>{p.resistanceOhms}</option>
+            )}
+            {RESISTOR_OPTIONS.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
         </label>
       )}
 
-      {!compact && selectedNode.data.shape === 'vref' && (
+      {/* --- VREF --- */}
+      {!compact && shape === 'vref' && (
         <label className="block">
           <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Reference Voltage</span>
-          <input
-            type="text"
-            value={selectedNode.data.properties.voltageRef || '1.024V'}
+          <select
+            value={p.voltageRef || '1.024V'}
             onChange={(e) => onUpdateProperty(selectedNode.id, 'voltageRef', e.target.value)}
-            className="w-full px-2.5 py-1.5 font-mono text-[11px] border border-slate-200 rounded-[6px] bg-white"
+            className={FIELD_CLS}
+          >
+            {!VREF_OPTIONS.includes(p.voltageRef || '') && p.voltageRef && (
+              <option value={p.voltageRef}>{p.voltageRef}</option>
+            )}
+            {VREF_OPTIONS.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {/* --- DESIGN NOTES --- */}
+      {!compact && (
+        <label className="block pt-1 border-t border-slate-100">
+          <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Design Notes</span>
+          <textarea
+            rows={2}
+            value={p.notes || ''}
+            onChange={(e) => onUpdateProperty(selectedNode.id, 'notes', e.target.value)}
+            placeholder="Optional block documentation..."
+            className="w-full px-2.5 py-1.5 text-[11px] border border-slate-200 rounded-[6px] bg-white focus:outline-none focus:border-[#C51A4A] resize-y"
           />
         </label>
       )}
@@ -367,6 +961,8 @@ export function RightInspectorPanel() {
     serialConnected,
     serialPortLabel,
     telemetrySamples,
+    rightPanelWidth,
+    setRightPanelWidth,
     setRightTab,
     setBottomTab,
     setSerialStatus,
@@ -460,8 +1056,39 @@ export function RightInspectorPanel() {
     }
   };
 
+  const handleResizeMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = rightPanelWidth;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startX - moveEvent.clientX; // dragging left widens
+      setRightPanelWidth(startW + delta);
+    };
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
   return (
-    <aside className="w-[264px] bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-hidden">
+    <aside
+      style={{ width: rightPanelWidth }}
+      className="relative bg-white border-l border-slate-200 flex flex-col shrink-0 overflow-hidden"
+    >
+      {/* Left-edge drag handle to resize right panel */}
+      <div
+        onMouseDown={handleResizeMouseDown}
+        onDoubleClick={() => setRightPanelWidth(264)}
+        title="Drag left/right to resize panel (double-click to reset)"
+        className="absolute top-0 bottom-0 -left-[3px] w-[6px] cursor-col-resize z-20 hover:bg-[#C51A4A]/25 transition-colors"
+      />
       {/* Dual-Tab Header matching mockup */}
       <div className="h-[38px] border-b border-slate-200 grid grid-cols-2 shrink-0 bg-white">
         <button

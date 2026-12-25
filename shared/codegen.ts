@@ -123,6 +123,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const hstxNodes = graph.nodes.filter((n) => n.data.symbolKind === 'hstx' || n.data.catalogId.includes('hstx'));
   const usbNodes = graph.nodes.filter((n) => n.data.symbolKind === 'usb' || n.data.catalogId.includes('usb'));
   const uartNodes = graph.nodes.filter((n) => n.data.symbolKind === 'uart' || n.data.catalogId.includes('uart'));
+  const wdtNodes = graph.nodes.filter((n) => n.data.catalogId.includes('watchdog'));
   const isrNodes = graph.nodes.filter((n) => n.data.shape === 'isr');
 
   const enableUsbStdio = graph.enableUsbStdio !== undefined ? graph.enableUsbStdio : true;
@@ -165,6 +166,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   if (dmaNodes.length > 0) linkLibs.push('hardware_dma');
   if (isrNodes.length > 0) linkLibs.push('hardware_irq');
   if (uartNodes.length > 0) linkLibs.push('hardware_uart');
+  if (wdtNodes.length > 0) linkLibs.push('hardware_watchdog');
   if (hstxNodes.length > 0) linkLibs.push('hardware_structs');
 
   const cmakeLines = [
@@ -268,6 +270,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   if (pwmNodes.length > 0) periphLines.push(`#include "hardware/pwm.h"`);
   if (dmaNodes.length > 0) periphLines.push(`#include "hardware/dma.h"`);
   if (uartNodes.length > 0) periphLines.push(`#include "hardware/uart.h"`);
+  if (wdtNodes.length > 0) periphLines.push(`#include "hardware/watchdog.h"`);
   if (isrNodes.length > 0) periphLines.push(`#include "hardware/irq.h"`);
   periphLines.push('');
   periphLines.push(`int g_dma_channels[${Math.max(1, dmaNodes.length)}] = { -1 };`);
@@ -275,6 +278,9 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
 
   for (const isr of isrNodes) {
     const fn = sanitizeIdent(isr.data.instanceName).toLowerCase();
+    const prio = isr.data.properties.interruptPriority ?? 1;
+    const edge = isr.data.properties.edgeTrigger || 'RISE';
+    periphLines.push(`// Priority=${prio}, Trigger=${edge}`);
     periphLines.push(`static volatile uint32_t g_isr_${fn}_hits = 0u;`);
     periphLines.push(`void __not_in_flash_func(isr_${fn}_handler)(void) {`);
     periphLines.push(`    g_isr_${fn}_hits++;`);
@@ -294,8 +300,19 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     if (gp === null || configuredGp.has(gp)) continue;
     configuredGp.add(gp);
     const isOut = pn.data.properties.direction === 'OUT';
+    const pull = pn.data.properties.pullMode || 'NONE';
+    const drive = pn.data.properties.driveStrength;
+    const slew = pn.data.properties.slewRate;
     periphLines.push(`    gpio_init(${gp}u); // ${pn.data.instanceName}`);
     periphLines.push(`    gpio_set_dir(${gp}u, ${isOut ? 'GPIO_OUT' : 'GPIO_IN'});`);
+    if (pull === 'PULL_UP') periphLines.push(`    gpio_pull_up(${gp}u);`);
+    else if (pull === 'PULL_DOWN') periphLines.push(`    gpio_pull_down(${gp}u);`);
+    if (drive) {
+      periphLines.push(`    gpio_set_drive_strength(${gp}u, GPIO_DRIVE_STRENGTH_${drive.toUpperCase()});`);
+    }
+    if (slew) {
+      periphLines.push(`    gpio_set_slew_rate(${gp}u, GPIO_SLEW_RATE_${slew.toUpperCase()});`);
+    }
   }
   periphLines.push(`}`);
   periphLines.push('');
@@ -329,8 +346,11 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
         periphLines.push(`    adc_gpio_init(${gp}u); // ${adc.data.instanceName}`);
       }
     }
-    const firstAdcGp = Math.max(26, Math.min(28, adcNodes[0].data.properties.gpio ?? 26));
-    periphLines.push(`    adc_select_input(${firstAdcGp - 26}u);`);
+    const firstAdcCh =
+      adcNodes[0].data.properties.adcChannel !== undefined
+        ? Math.max(0, Math.min(4, adcNodes[0].data.properties.adcChannel))
+        : Math.max(26, Math.min(28, adcNodes[0].data.properties.gpio ?? 26)) - 26;
+    periphLines.push(`    adc_select_input(${firstAdcCh}u);`);
   }
 
   if (pwmNodes.length > 0) {
@@ -338,11 +358,19 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     for (const pwm of pwmNodes) {
       const gp = pwm.data.properties.gpio ?? 15;
       const duty = Math.min(100, Math.max(0, pwm.data.properties.dutyCycle ?? 50));
+      const wrap = Math.min(65535, Math.max(10, Math.round(pwm.data.properties.pwmWrap ?? 1000)));
+      const level = Math.round((duty / 100) * wrap);
+      const chanExpr =
+        pwm.data.properties.pwmChannel === 'A'
+          ? 'PWM_CHAN_A'
+          : pwm.data.properties.pwmChannel === 'B'
+            ? 'PWM_CHAN_B'
+            : `pwm_gpio_to_channel(${gp}u)`;
       periphLines.push(`    { // ${pwm.data.instanceName}`);
       periphLines.push(`        gpio_set_function(${gp}u, GPIO_FUNC_PWM);`);
       periphLines.push(`        uint slice = pwm_gpio_to_slice_num(${gp}u);`);
-      periphLines.push(`        pwm_set_wrap(slice, 1000u);`);
-      periphLines.push(`        pwm_set_chan_level(slice, pwm_gpio_to_channel(${gp}u), ${Math.round(duty * 10)}u);`);
+      periphLines.push(`        pwm_set_wrap(slice, ${wrap}u);`);
+      periphLines.push(`        pwm_set_chan_level(slice, ${chanExpr}, ${level}u);`);
       periphLines.push(`        pwm_set_enabled(slice, true);`);
       periphLines.push(`    }`);
     }
@@ -356,22 +384,36 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   }
 
   if (uartNodes.length > 0) {
-    periphLines.push(`    // Hardware UART0`);
-    periphLines.push(`    uart_init(uart0, 115200u);`);
-    periphLines.push(`    gpio_set_function(0u, GPIO_FUNC_UART);`);
-    periphLines.push(`    gpio_set_function(1u, GPIO_FUNC_UART);`);
+    for (const u of uartNodes) {
+      const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
+      const inst = isUart1 ? 'uart1' : 'uart0';
+      const baud = Math.max(1200, Math.round(u.data.properties.uartBaudRate ?? 115200));
+      const txPin = u.data.properties.uartTxPin ?? (isUart1 ? 4 : 0);
+      const rxPin = u.data.properties.uartRxPin ?? (isUart1 ? 5 : 1);
+      periphLines.push(`    // Hardware ${inst.toUpperCase()} (${baud} baud)`);
+      periphLines.push(`    uart_init(${inst}, ${baud}u);`);
+      periphLines.push(`    gpio_set_function(${txPin}u, GPIO_FUNC_UART);`);
+      periphLines.push(`    gpio_set_function(${rxPin}u, GPIO_FUNC_UART);`);
+    }
   }
 
   if (dmaNodes.length > 0) {
-    periphLines.push(`    // Claim DMA channels with default 32-bit config`);
+    periphLines.push(`    // Claim DMA channels with configured transfer width`);
     dmaNodes.forEach((d, idx) => {
+      const txSize = d.data.properties.transferSize || 'DMA_SIZE_32';
       periphLines.push(`    { // ${d.data.instanceName}`);
       periphLines.push(`        int ch = dma_claim_unused_channel(true);`);
       periphLines.push(`        dma_channel_config cfg = dma_channel_get_default_config(ch);`);
-      periphLines.push(`        channel_config_set_transfer_data_size(&cfg, DMA_SIZE_32);`);
+      periphLines.push(`        channel_config_set_transfer_data_size(&cfg, ${txSize});`);
       periphLines.push(`        g_dma_channels[${idx}] = ch;`);
       periphLines.push(`    }`);
     });
+  }
+
+  if (wdtNodes.length > 0) {
+    const timeoutMs = Math.min(8388, Math.max(100, Math.round(wdtNodes[0].data.properties.watchdogTimeoutMs ?? 1000)));
+    periphLines.push(`    // Hardware Watchdog Supervisor`);
+    periphLines.push(`    watchdog_enable(${timeoutMs}u, true);`);
   }
 
   periphLines.push(`}`);

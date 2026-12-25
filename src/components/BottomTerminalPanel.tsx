@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Terminal, Trash2, Usb } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Terminal, Trash2, Usb } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore.ts';
 
 export const serialSession: {
@@ -21,7 +21,11 @@ export function BottomTerminalPanel() {
     baudRate,
     autoScroll,
     serialConnected,
+    bottomPanelCollapsed,
+    bottomPanelHeight,
     setBottomTab,
+    setBottomPanelCollapsed,
+    setBottomPanelHeight,
     setBaudRate,
     setAutoScroll,
     clearLogs,
@@ -61,13 +65,49 @@ export function BottomTerminalPanel() {
 
   const problemCount = diagnostics.length;
 
+  const handleResizeMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = bottomPanelCollapsed ? 36 : bottomPanelHeight;
+    if (bottomPanelCollapsed) setBottomPanelCollapsed(false);
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startY - moveEvent.clientY;
+      setBottomPanelHeight(startHeight + delta);
+    };
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
   return (
-    <section className="h-[178px] bg-white border-t border-slate-200 flex flex-col shrink-0">
+    <section
+      style={{ height: bottomPanelCollapsed ? 36 : bottomPanelHeight }}
+      className="relative bg-white border-t border-slate-200 flex flex-col shrink-0"
+    >
+      {/* Top edge resize handle */}
+      <div
+        onMouseDown={handleResizeMouseDown}
+        onDoubleClick={() => setBottomPanelCollapsed(!bottomPanelCollapsed)}
+        title="Drag to resize bottom panel (double-click to toggle)"
+        className="absolute -top-[3px] left-0 right-0 h-[6px] cursor-row-resize z-20 hover:bg-[#C51A4A]/25 transition-colors"
+      />
+
       <div className="h-[36px] px-2.5 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
         <div className="flex items-center gap-1 h-full">
           <button
             type="button"
-            onClick={() => setBottomTab('log')}
+            onClick={() => {
+              setBottomTab('log');
+              if (bottomPanelCollapsed) setBottomPanelCollapsed(false);
+            }}
             className={`h-full flex items-center gap-1.5 px-3 text-[11.5px] font-medium border-b-2 transition-colors cursor-pointer ${
               bottomTab === 'log'
                 ? 'border-[#C51A4A] text-[#C51A4A] font-semibold'
@@ -80,7 +120,10 @@ export function BottomTerminalPanel() {
 
           <button
             type="button"
-            onClick={() => setBottomTab('serial')}
+            onClick={() => {
+              setBottomTab('serial');
+              if (bottomPanelCollapsed) setBottomPanelCollapsed(false);
+            }}
             className={`h-full flex items-center gap-1.5 px-3 text-[11.5px] font-medium border-b-2 transition-colors cursor-pointer ${
               bottomTab === 'serial'
                 ? 'border-[#C51A4A] text-[#C51A4A] font-semibold'
@@ -93,7 +136,10 @@ export function BottomTerminalPanel() {
 
           <button
             type="button"
-            onClick={() => setBottomTab('problems')}
+            onClick={() => {
+              setBottomTab('problems');
+              if (bottomPanelCollapsed) setBottomPanelCollapsed(false);
+            }}
             className={`h-full flex items-center gap-1.5 px-3 text-[11.5px] font-medium border-b-2 transition-colors cursor-pointer tabular-nums ${
               bottomTab === 'problems'
                 ? 'border-[#C51A4A] text-[#C51A4A] font-semibold'
@@ -139,9 +185,21 @@ export function BottomTerminalPanel() {
             />
             <span>Auto-scroll</span>
           </label>
+
+          <button
+            type="button"
+            onClick={() => setBottomPanelCollapsed(!bottomPanelCollapsed)}
+            title={bottomPanelCollapsed ? 'Expand bottom panel' : 'Collapse bottom panel'}
+            aria-label={bottomPanelCollapsed ? 'Expand bottom panel' : 'Collapse bottom panel'}
+            className="p-1 text-slate-500 hover:text-[#C51A4A] hover:bg-slate-100 rounded-[4px] cursor-pointer"
+          >
+            {bottomPanelCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
         </div>
       </div>
 
+      {!bottomPanelCollapsed && (
+      <>
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-2 font-mono text-[11.5px] leading-relaxed bg-white">
         {bottomTab === 'log' && (
           <div className="space-y-0.5">
@@ -256,6 +314,8 @@ export function BottomTerminalPanel() {
             <option value="none">No line ending</option>
           </select>
         </form>
+      )}
+      </>
       )}
     </section>
   );

@@ -94,7 +94,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       symbolKind: 'core',
       inputs: [{ id: 'kick', label: 'kick', side: 'left', signal: 'digital' }],
       outputs: [{ id: 'rst', label: 'reset_out', side: 'right', signal: 'irq' }],
-      properties: { notes: 'Hardware timeout 1000ms' },
+      properties: { watchdogTimeoutMs: 1000, notes: 'Hardware timeout 1000ms' },
     },
   },
   {
@@ -430,7 +430,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       symbolKind: 'uart',
       inputs: [{ id: 'rx', label: 'rx', side: 'left', signal: 'digital' }],
       outputs: [{ id: 'tx', label: 'tx', side: 'right', signal: 'digital' }],
-      properties: { gpio: 0, pin: 'GP0', protocol: 'UART0 115200' },
+      properties: { gpio: 0, pin: 'GP0', protocol: 'UART0 115200 8N1', uartBaudRate: 115200, uartTxPin: 0, uartRxPin: 1 },
     },
   },
 
@@ -451,7 +451,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       symbolKind: 'pwm',
       inputs: [{ id: 'duty', label: 'duty', side: 'left', signal: 'digital' }],
       outputs: [{ id: 'out', label: 'pwm_out', side: 'right', signal: 'digital' }],
-      properties: { pwmSlice: 0, gpio: 15, pin: 'GP15', dutyCycle: 50, frequencyLabel: '25 kHz' },
+      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, gpio: 15, pin: 'GP15', dutyCycle: 50, frequencyLabel: '25 kHz' },
     },
   },
   {
@@ -476,7 +476,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'soc', label: 'soc', side: 'right', signal: 'digital' },
         { id: 'data', label: 'data', side: 'right', signal: 'digital' },
       ],
-      properties: { gpio: 26, pin: 'GP26', resolutionBits: 12, sampleRateKsps: 500 },
+      properties: { gpio: 26, pin: 'GP26', adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
     },
   },
   {
@@ -501,7 +501,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'nrq', label: 'nrq', side: 'right', signal: 'irq' },
         { id: 'tr_out', label: 'tr_out', side: 'right', signal: 'digital' },
       ],
-      properties: { dmaChannel: 0 },
+      properties: { dmaChannel: 0, transferSize: 'DMA_SIZE_32', protocol: '32-bit paced transfer' },
     },
   },
 
@@ -605,7 +605,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'clk', label: 'CLK', side: 'left', signal: 'clock' },
       ],
       outputs: [{ id: 'q', label: 'Q', side: 'right', signal: 'digital' }],
-      properties: {},
+      properties: { triggerEdge: 'RISING' },
     },
   },
   {
@@ -649,7 +649,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'c0', label: 'control_0', side: 'right', signal: 'digital' },
         { id: 'c1', label: 'control_1', side: 'right', signal: 'digital' },
       ],
-      properties: {},
+      properties: { bitWidth: 2, initialValue: 0 },
     },
   },
   {
@@ -671,7 +671,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 's0', label: 'status_0', side: 'right', signal: 'digital' },
         { id: 's1', label: 'status_1', side: 'right', signal: 'digital' },
       ],
-      properties: {},
+      properties: { bitWidth: 2 },
     },
   },
   {
@@ -714,7 +714,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'vn', label: '-', side: 'left', signal: 'analog' },
       ],
       outputs: [{ id: 'out', label: 'out', side: 'right', signal: 'analog' }],
-      properties: {},
+      properties: { gain: '1x (Buffer)' },
     },
   },
   {
@@ -735,7 +735,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'vn', label: '-', side: 'left', signal: 'analog' },
       ],
       outputs: [{ id: 'out', label: 'out', side: 'right', signal: 'irq' }],
-      properties: {},
+      properties: { hysteresis: '50mV' },
     },
   },
   {
@@ -807,7 +807,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       headerTheme: 'green',
       inputs: [{ id: 'in', label: '', side: 'left', signal: 'digital' }],
       outputs: [{ id: 'out', label: '', side: 'right', signal: 'digital' }],
-      properties: { pin: 'GP20', gpio: 20, direction: 'OUT' },
+      properties: { pin: 'GP20', gpio: 20, direction: 'OUT', pullMode: 'NONE', driveStrength: '4mA', slewRate: 'SLOW' },
     },
   },
   {
@@ -825,7 +825,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       headerTheme: 'rose',
       inputs: [{ id: 'irq', label: '', side: 'left', signal: 'irq' }],
       outputs: [],
-      properties: { interruptPriority: 1 },
+      properties: { interruptPriority: 1, edgeTrigger: 'RISE' },
     },
   },
 ];

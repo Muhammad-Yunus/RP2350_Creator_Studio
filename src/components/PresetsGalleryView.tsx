@@ -16,7 +16,26 @@ export function PresetsGalleryView() {
 
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null);
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | 'simple' | 'intermediate' | 'advance'>('all');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const countByLevel = {
+    all: presetsList.length,
+    simple: presetsList.filter((p) => (p.difficulty || 'intermediate') === 'simple').length,
+    intermediate: presetsList.filter((p) => (p.difficulty || 'intermediate') === 'intermediate').length,
+    advance: presetsList.filter((p) => (p.difficulty || 'intermediate') === 'advance').length,
+  };
+
+  const filteredPresets =
+    difficultyFilter === 'all'
+      ? presetsList
+      : presetsList.filter((p) => (p.difficulty || 'intermediate') === difficultyFilter);
+
+  const badgeStyle = (level: string) => {
+    if (level === 'simple') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (level === 'advance') return 'bg-[#FCE7ED] text-[#881337] border-[#FBCFE8]';
+    return 'bg-amber-50 text-amber-800 border-amber-200';
+  };
 
   const handleApplyPreset = async (preset: (typeof presetsList)[number]) => {
     setErrMsg(null);
@@ -66,18 +85,52 @@ export function PresetsGalleryView() {
         )}
 
         <section className="space-y-3">
-          <div className="text-[11.5px] font-semibold text-slate-500">Built-in Schematic Presets</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11.5px] font-semibold text-slate-500">Built-in Schematic Presets</div>
+            <div className="inline-flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-[5px]">
+              {(
+                [
+                  { id: 'all', label: `All (${countByLevel.all})` },
+                  { id: 'simple', label: `Simple (${countByLevel.simple})` },
+                  { id: 'intermediate', label: `Intermediate (${countByLevel.intermediate})` },
+                  { id: 'advance', label: `Advance (${countByLevel.advance})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setDifficultyFilter(tab.id)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-[4px] transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                    difficultyFilter === tab.id
+                      ? 'bg-white text-[#C51A4A] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {presetsList.map((preset) => (
+            {filteredPresets.map((preset) => {
+              const level = preset.difficulty || 'intermediate';
+              return (
               <div
                 key={preset.id}
                 className="bg-white border border-slate-200 rounded-[4px] p-4 flex flex-col justify-between hover:border-[#C51A4A]/60 transition-colors"
               >
                 <div>
-                  <div className="text-[10.5px] text-slate-500 mb-1 flex items-center gap-1.5">
-                    <span>{preset.category}</span>
-                    <span>·</span>
-                    <span className="font-mono">{preset.graph.sysClockMhz} MHz</span>
+                  <div className="text-[10.5px] text-slate-500 mb-1.5 flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 truncate">
+                      <span className="truncate">{preset.category}</span>
+                      <span>·</span>
+                      <span className="font-mono shrink-0">{preset.graph.sysClockMhz} MHz</span>
+                    </div>
+                    <span
+                      className={`px-1.5 py-[1px] text-[9.5px] font-semibold uppercase tracking-wide border rounded-[3px] shrink-0 ${badgeStyle(level)}`}
+                    >
+                      {level}
+                    </span>
                   </div>
                   <h3 className="font-mono text-[13px] font-semibold text-slate-900">
                     {preset.name}
@@ -102,7 +155,8 @@ export function PresetsGalleryView() {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
