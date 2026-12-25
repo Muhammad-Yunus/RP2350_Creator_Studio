@@ -430,6 +430,48 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   periphLines.push(`           (unsigned long)tick, (unsigned)(${c0}), (unsigned)(${c1}), (unsigned)(${c2}), (unsigned)(${c3}), (unsigned)adc_raw);`);
   periphLines.push(`}`);
 
+  // Determine GPIO pins already claimed by dedicated hardware peripherals so we never fight them with gpio_put()
+  const peripheralGp = new Set<number>();
+  for (const pwm of pwmNodes) peripheralGp.add(pwm.data.properties.gpio ?? 15);
+  for (const u of uartNodes) {
+    const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
+    peripheralGp.add(u.data.properties.uartTxPin ?? (isUart1 ? 4 : 0));
+    peripheralGp.add(u.data.properties.uartRxPin ?? (isUart1 ? 5 : 1));
+  }
+  for (const pm of pioMeta) peripheralGp.add(pm.node.data.properties.gpio ?? 16);
+  if (hstxNodes.length > 0) {
+    for (let p = 12; p <= 15; p++) peripheralGp.add(p);
+  }
+
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const blinkPins: Array<{ gp: number; name: string }> = [];
+  const mirrorPins: Array<{ outGp: number; inGp: number; invert: boolean; name: string }> = [];
+  const seenOutGp = new Set<number>();
+
+  for (const edge of graph.edges) {
+    const src = nodeById.get(edge.source);
+    const tgt = nodeById.get(edge.target);
+    if (!src || !tgt || tgt.data.shape !== 'pin' || tgt.data.properties.direction !== 'OUT') continue;
+    const outGp = getPinNumber(tgt);
+    if (outGp === null || peripheralGp.has(outGp) || seenOutGp.has(outGp)) continue;
+
+    if (src.data.catalogId === 'control_reg') {
+      seenOutGp.add(outGp);
+      blinkPins.push({ gp: outGp, name: tgt.data.instanceName });
+    } else if (src.data.shape === 'pin' && src.data.properties.direction === 'IN') {
+      const inGp = getPinNumber(src);
+      if (inGp !== null) {
+        seenOutGp.add(outGp);
+        mirrorPins.push({
+          outGp,
+          inGp,
+          invert: src.data.properties.pullMode === 'PULL_UP',
+          name: tgt.data.instanceName,
+        });
+      }
+    }
+  }
+
   const mainLines = [
     `/**`,
     ` * @file main.c`,
@@ -441,6 +483,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     `#include "schematic_init.h"`,
   ];
   if (adcNodes.length > 0) mainLines.push(`#include "hardware/adc.h"`);
+  if (wdtNodes.length > 0) mainLines.push(`#include "hardware/watchdog.h"`);
   mainLines.push(
     ``,
     `int main(void) {`,
@@ -452,7 +495,28 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     `    printf("[RP2350] Booted %s (%s @ %u MHz)\\n", "${graph.name}", RP2350_TARGET_ARCH, RP2350_SYS_CLOCK_MHZ);`,
     ``,
     `    uint32_t tick = 0u;`,
-    `    while (true) {`,
+  );
+  if (blinkPins.length > 0) {
+    mainLines.push(`    bool blink_state = false;`);
+  }
+  mainLines.push(`    while (true) {`);
+  if (wdtNodes.length > 0) {
+    mainLines.push(`        watchdog_update();`);
+  }
+  if (blinkPins.length > 0) {
+    mainLines.push(`        if ((tick % 10u) == 0u) {`);
+    mainLines.push(`            blink_state = !blink_state;`);
+    for (const bp of blinkPins) {
+      mainLines.push(`            gpio_put(${bp.gp}u, blink_state); // ${bp.name} (1 Hz blink)`);
+    }
+    mainLines.push(`        }`);
+  }
+  for (const mp of mirrorPins) {
+    mainLines.push(
+      `        gpio_put(${mp.outGp}u, ${mp.invert ? '!' : ''}gpio_get(${mp.inGp}u)); // ${mp.name}`
+    );
+  }
+  mainLines.push(
     adcNodes.length > 0 ? `        uint16_t adc_raw = adc_read();` : `        uint16_t adc_raw = 0u;`,
     `        schematic_emit_telemetry(tick, adc_raw);`,
     `        tick++;`,
