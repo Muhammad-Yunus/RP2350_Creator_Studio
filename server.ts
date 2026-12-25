@@ -1124,37 +1124,149 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const uf2Bytes = fs.statSync(uf2Path).size;
+
+    // Stream live flash progress via Server-Sent Events
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let closed = false;
+    let currentChild: ChildProcess | null = null;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        closed = true;
+        if (currentChild) {
+          currentChild.kill();
+          currentChild = null;
+        }
+      }
+    });
+
+    const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+    const sendSse = (type: string, data: Record<string, unknown>) => {
+      if (closed || res.writableEnded) return;
+      res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
+      (res as unknown as { flush?: () => void }).flush?.();
+    };
+    const logFlash = (level: 'info' | 'warn' | 'error' | 'success' | 'stdout' | 'stderr', message: string, progressKey?: string) => {
+      sendSse('log', progressKey ? { level, message, progressKey } : { level, message });
+    };
+    const finishFlash = (payload: Record<string, unknown>) => {
+      sendSse('done', payload);
+      if (!res.writableEnded) res.end();
+    };
+
+    logFlash('info', `Starting direct flash: ${uf2Name} (${uf2Bytes} bytes)...`);
+
     const toolchain = await detectToolchain();
     let picotoolErr: string | null = null;
 
     if (toolchain.picotool.installed) {
-      try {
-        const picotoolBin = toolchain.picotool.path || 'picotool';
-        const { stdout, stderr } = await execFileAsync(picotoolBin, ['load', '-f', '-x', uf2Path], { timeout: 20000 });
-        const output = `${stdout}\n${stderr}`.trim() || `Loaded ${uf2Name} and rebooted RP2350.`;
-        res.json({ ok: true, method: 'picotool', output });
+      const picotoolBin = toolchain.picotool.path || 'picotool';
+      logFlash('info', `Flashing via picotool (load -f -x ${uf2Name})...`);
+
+      const exitCode = await new Promise<number>((resolve) => {
+        let stderrTail = '';
+        let lineBuf = '';
+        let lastWasProgress = false;
+
+        const emitParsedLine = (raw: string, isCarriageReturn: boolean) => {
+          const clean = stripAnsi(raw).trimEnd();
+          if (!clean.trim()) return;
+          const isProgress = isCarriageReturn || /^\s*Loading into Flash:/i.test(clean);
+          if (isProgress) {
+            lastWasProgress = true;
+            logFlash('info', clean.trim(), 'picotool-progress');
+          } else {
+            lastWasProgress = false;
+            logFlash('info', clean.trim());
+          }
+        };
+
+        const consumeChunk = (chunk: string) => {
+          for (let i = 0; i < chunk.length; i++) {
+            const ch = chunk[i];
+            if (ch === '\r') {
+              // Handle CRLF cleanly as a single newline
+              if (chunk[i + 1] === '\n') {
+                i++;
+                emitParsedLine(lineBuf, false);
+              } else {
+                emitParsedLine(lineBuf, true);
+              }
+              lineBuf = '';
+            } else if (ch === '\n') {
+              emitParsedLine(lineBuf, lastWasProgress && /^\s*Loading into Flash:/i.test(lineBuf));
+              lineBuf = '';
+            } else {
+              lineBuf += ch;
+            }
+          }
+          // Flush active in-flight progress bar immediately even before CR/LF arrives
+          if (/^\s*Loading into Flash:.*%\s*$/i.test(lineBuf)) {
+            emitParsedLine(lineBuf, true);
+            lineBuf = '';
+          }
+        };
+
+        const child = spawn(picotoolBin, ['load', '-f', '-x', uf2Path], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          shell: false,
+        });
+        currentChild = child;
+        child.stdout?.setEncoding('utf8');
+        child.stderr?.setEncoding('utf8');
+        child.stdout?.on('data', (chunk: string) => consumeChunk(chunk));
+        child.stderr?.on('data', (chunk: string) => {
+          stderrTail = (stderrTail + stripAnsi(chunk)).slice(-400);
+          consumeChunk(chunk);
+        });
+        child.on('error', (err) => {
+          currentChild = null;
+          picotoolErr = err.message;
+          resolve(1);
+        });
+        child.on('close', (code) => {
+          if (lineBuf.trim()) emitParsedLine(lineBuf, false);
+          lineBuf = '';
+          currentChild = null;
+          if (code !== 0 && !picotoolErr) {
+            picotoolErr = stderrTail.trim() || `picotool exited with code ${code ?? 'unknown'}`;
+          }
+          resolve(code ?? 1);
+        });
+      });
+
+      if (exitCode === 0) {
+        finishFlash({ ok: true, method: 'picotool', message: `Flash complete via picotool (${uf2Name}).` });
         return;
-      } catch (err) {
-        picotoolErr = err instanceof Error ? err.message : 'picotool flash failed.';
       }
+      if (closed) return;
+      logFlash('warn', `picotool did not finish (${picotoolErr || 'no device found'}); checking for BOOTSEL USB drive...`);
+    } else {
+      logFlash('warn', 'picotool is not installed on host; checking for RP2350 BOOTSEL USB drive...');
     }
 
     // Automatic fallback: copy directly to a mounted RP2350 / RPI-RP2 BOOTSEL USB drive (no Zadig driver needed)
     const bootselDrive = findBootselDrive();
     if (bootselDrive) {
       try {
+        logFlash('info', `Detected BOOTSEL drive ${bootselDrive}. Copying ${uf2Name}...`);
         const destPath = path.join(bootselDrive, uf2Name);
         fs.copyFileSync(uf2Path, destPath);
-        res.json({
+        finishFlash({
           ok: true,
           method: 'bootsel',
           target: bootselDrive,
-          output: `Copied ${uf2Name} directly to ${bootselDrive}. Pico 2 is flashing & rebooting.`,
+          message: `Copied ${uf2Name} directly to ${bootselDrive}. Pico 2 is flashing & rebooting.`,
         });
         return;
       } catch (err) {
         const copyMsg = err instanceof Error ? err.message : 'Failed to copy .uf2 to BOOTSEL drive.';
-        res.status(500).json({
+        finishFlash({
           ok: false,
           error: `Detected BOOTSEL drive ${bootselDrive}, but copy failed: ${copyMsg}`,
         });
@@ -1163,14 +1275,14 @@ async function startServer(): Promise<void> {
     }
 
     if (!toolchain.picotool.installed) {
-      res.status(503).json({
+      finishFlash({
         ok: false,
         error: 'No RP2350 BOOTSEL drive detected and picotool is not installed on the server host. Hold BOOTSEL while plugging in Pico 2, or download .uf2 from the Flash menu.',
       });
       return;
     }
 
-    res.status(500).json({
+    finishFlash({
       ok: false,
       error: `Direct flash failed (${picotoolErr || 'no device found'}). Hold BOOTSEL while plugging in Pico 2 so the RP2350 drive mounts (auto-copy needs no Zadig driver), or install WinUSB via Zadig for picotool.`,
     });

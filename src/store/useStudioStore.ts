@@ -34,6 +34,7 @@ export interface LogEntry {
   level: 'info' | 'warn' | 'error' | 'success' | 'stdout' | 'stderr';
   source: string;
   text: string;
+  progressKey?: string;
 }
 
 interface GraphSnapshot {
@@ -204,6 +205,7 @@ interface StudioState {
 
   // Logs & Telemetry
   addSystemLog: (level: LogEntry['level'], text: string, source?: string) => void;
+  upsertSystemLog: (progressKey: string, level: LogEntry['level'], text: string, source?: string) => void;
   addSerialLine: (level: LogEntry['level'], text: string, source?: string) => void;
   clearLogs: () => void;
   clearTelemetry: () => void;
@@ -428,6 +430,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set((s) => ({
       systemLogs: [...s.systemLogs.slice(-1000), { id: makeId('log'), ts: nowTime(), level, source, text }],
     })),
+
+  upsertSystemLog: (progressKey, level, text, source = 'studio') =>
+    set((s) => {
+      const idx = s.systemLogs.findIndex((entry) => entry.progressKey === progressKey);
+      if (idx >= 0) {
+        const next = s.systemLogs.slice();
+        next[idx] = { ...next[idx], ts: nowTime(), level, source, text };
+        return { systemLogs: next };
+      }
+      return {
+        systemLogs: [...s.systemLogs.slice(-1000), { id: makeId('log'), ts: nowTime(), level, source, text, progressKey }],
+      };
+    }),
 
   addSerialLine: (level, text, source = 'serial') =>
     set((s) => ({
@@ -1139,22 +1154,83 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   runFlash: async () => {
     const s = get();
-    if (!s.projectSlug) return;
-    set({ isFlashing: true, bottomTab: 'log' });
+    if (!s.projectSlug || s.isFlashing) return;
+    set({ isFlashing: true, bottomTab: 'log', bottomPanelCollapsed: false });
+    // Clear previous progressKey marker so a fresh flash starts its own progress line
+    set((state) => ({
+      systemLogs: state.systemLogs.map((entry) =>
+        entry.progressKey === 'picotool-progress' ? { ...entry, progressKey: undefined } : entry
+      ),
+    }));
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(s.projectSlug)}/flash`, {
         method: 'POST',
       });
-      const data = (await res.json()) as { ok?: boolean; method?: string; target?: string; output?: string; error?: string };
-      if (!res.ok || !data.ok) {
-        s.addSystemLog('error', data.error || `Flash failed (HTTP ${res.status}).`, 'flash');
-      } else if (data.method === 'bootsel') {
-        s.addSystemLog('success', `Flashed via BOOTSEL (${data.target || 'USB drive'}): ${data.output || 'Complete'}`, 'flash');
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        get().addSystemLog('error', errBody.error || `Flash failed (HTTP ${res.status}).`, 'flash');
+        return;
+      }
+
+      if (contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        const handleEvent = (rawEvt: string) => {
+          const line = rawEvt.split(/\r?\n/).find((l) => l.startsWith('data: '));
+          if (!line) return;
+          try {
+            const evt = JSON.parse(line.slice(6)) as {
+              type: string;
+              level?: LogEntry['level'];
+              message?: string;
+              progressKey?: string;
+              ok?: boolean;
+              error?: string;
+            };
+            if (evt.type === 'log' && evt.message) {
+              const lvl = evt.level || 'info';
+              if (evt.progressKey) {
+                get().upsertSystemLog(evt.progressKey, lvl, evt.message, 'flash');
+              } else {
+                get().addSystemLog(lvl, evt.message, 'flash');
+              }
+            } else if (evt.type === 'done') {
+              if (evt.ok) {
+                get().addSystemLog('success', evt.message || 'Flash complete.', 'flash');
+              } else {
+                get().addSystemLog('error', evt.error || evt.message || 'Flash failed.', 'flash');
+              }
+            }
+          } catch {
+            // ignore malformed event chunk
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split(/\r?\n\r?\n/);
+          buffer = events.pop() || '';
+          for (const rawEvt of events) handleEvent(rawEvt);
+        }
+        if (buffer.trim()) handleEvent(buffer);
       } else {
-        s.addSystemLog('success', `Flashed via picotool: ${data.output || 'Complete'}`, 'flash');
+        const data = (await res.json()) as { ok?: boolean; method?: string; target?: string; output?: string; error?: string };
+        if (!data.ok) {
+          get().addSystemLog('error', data.error || 'Flash failed.', 'flash');
+        } else if (data.method === 'bootsel') {
+          get().addSystemLog('success', `Flashed via BOOTSEL (${data.target || 'USB drive'}): ${data.output || 'Complete'}`, 'flash');
+        } else {
+          get().addSystemLog('success', `Flashed via picotool: ${data.output || 'Complete'}`, 'flash');
+        }
       }
     } catch (err) {
-      s.addSystemLog('error', err instanceof Error ? err.message : 'Flash request failed.', 'flash');
+      get().addSystemLog('error', err instanceof Error ? err.message : 'Flash request failed.', 'flash');
     } finally {
       set({ isFlashing: false });
     }
