@@ -17,11 +17,16 @@ param(
     [switch]$SkipPicotool,
     [switch]$SkipRiscv,
     [switch]$SkipBuild,
-    [string]$SdkDir = $(if ($env:PICO_SDK_PATH) { $env:PICO_SDK_PATH } else { Join-Path $env:USERPROFILE 'pico-sdk' })
+    [string]$SdkDir = $(if ($env:PICO_SDK_PATH) { $env:PICO_SDK_PATH } else { Join-Path $env:USERPROFILE 'pico-sdk' }),
+    [string]$ToolsDir = (Join-Path $env:USERPROFILE 'pico-sdk-tools')
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+# Ensure TLS 1.2 for GitHub downloads on Windows PowerShell 5.1
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
 
 $MinNodeMajor = 20
 $MinCmakeVer  = [Version]'3.20.0'
@@ -69,6 +74,87 @@ function Update-SessionPath {
     $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $user    = [Environment]::GetEnvironmentVariable('Path', 'User')
     $env:Path = @($machine, $user) -join ';'
+}
+
+function Add-UserPathEntry([string]$Dir) {
+    if (-not $Dir -or -not (Test-Path $Dir)) { return }
+    $normalized = $Dir.TrimEnd('\')
+    $currentUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not $currentUserPath) { $currentUserPath = '' }
+    $entries = @($currentUserPath -split ';' | Where-Object { $_ -ne '' })
+    $exists = $false
+    foreach ($e in $entries) {
+        if ($e.TrimEnd('\') -ieq $normalized) {
+            $exists = $true
+            break
+        }
+    }
+    if (-not $exists) {
+        $newPath = ($entries + $normalized) -join ';'
+        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        Log-Ok "Added to User PATH: $normalized"
+    }
+    Update-SessionPath
+}
+
+$script:PicoSdkToolsRelease = $null
+function Get-PicoSdkToolsRelease {
+    if ($null -ne $script:PicoSdkToolsRelease) { return $script:PicoSdkToolsRelease }
+    $headers = @{ 'User-Agent' = 'RP2350-Creator-Studio-Installer' }
+    $apiUrl = 'https://api.github.com/repos/raspberrypi/pico-sdk-tools/releases/latest'
+    Log-Info "Querying latest official release from raspberrypi/pico-sdk-tools..."
+    $script:PicoSdkToolsRelease = Invoke-RestMethod -Uri $apiUrl -Headers $headers -TimeoutSec 20 -UseBasicParsing
+    return $script:PicoSdkToolsRelease
+}
+
+function Install-PicoSdkToolZip {
+    param(
+        [string]$Label,
+        [string]$AssetRegex,
+        [string]$DestDir,
+        [string]$ExeName
+    )
+    if ($DryRun) {
+        Log-Skip "[DRY-RUN] Would download & extract $Label ($AssetRegex) into $DestDir"
+        return $null
+    }
+    $release = Get-PicoSdkToolsRelease
+    $asset = $release.assets | Where-Object { $_.name -match $AssetRegex } | Select-Object -First 1
+    if (-not $asset) {
+        Log-Warn "No matching Windows asset ($AssetRegex) found in pico-sdk-tools release $($release.tag_name)."
+        return $null
+    }
+
+    if (-not (Test-Path $ToolsDir)) {
+        New-Item -ItemType Directory -Path $ToolsDir -Force | Out-Null
+    }
+    $sizeMb = [math]::Round(($asset.size / 1MB), 1)
+    $zipPath = Join-Path $env:TEMP $asset.name
+    Log-Install "Downloading $Label ($($asset.name), ${sizeMb} MB) from $($release.tag_name)..."
+
+    $prevProgress = $ProgressPreference
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers @{ 'User-Agent' = 'RP2350-Creator-Studio-Installer' } -UseBasicParsing -TimeoutSec 300
+    } finally {
+        $ProgressPreference = $prevProgress
+    }
+
+    if (Test-Path $DestDir) {
+        Remove-Item -Path $DestDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $DestDir -Force | Out-Null
+
+    Log-Install "Extracting $($asset.name) to $DestDir..."
+    Expand-Archive -Path $zipPath -DestinationPath $DestDir -Force
+    Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
+
+    $exeFile = Get-ChildItem -Path $DestDir -Filter $ExeName -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $exeFile) {
+        Log-Warn "Extracted $($asset.name) but could not locate $ExeName inside $DestDir."
+        return $null
+    }
+    return $exeFile.DirectoryName
 }
 
 function Test-Command([string]$Name) {
@@ -331,8 +417,33 @@ if ($SkipRiscv) {
     Log-Skip "riscv32-unknown-elf-gcc already installed (v$rv)"
     Add-Summary 'RISC-V GCC' 'SKIP' "v$rv"
 } else {
-    Log-Warn 'Optional riscv32-unknown-elf-gcc not found (only required when targeting Hazard3 RISC-V mode). Install via Raspberry Pi Pico Windows VS Code Extension / pico-sdk-tools if needed.'
-    Add-Summary 'RISC-V GCC' 'WARN' 'optional / not installed'
+    $rvDest = Join-Path $ToolsDir 'riscv-toolchain'
+    $existingRv = if (Test-Path $rvDest) {
+        Get-ChildItem -Path $rvDest -Filter 'riscv32-unknown-elf-gcc.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    } else { $null }
+
+    try {
+        $rvBinDir = if ($existingRv) {
+            Log-Skip "Found existing RISC-V toolchain at $($existingRv.DirectoryName)"
+            $existingRv.DirectoryName
+        } else {
+            Install-PicoSdkToolZip -Label 'RISC-V Hazard3 Toolchain' -AssetRegex '^riscv-toolchain-.*-x64-win\.zip$' -DestDir $rvDest -ExeName 'riscv32-unknown-elf-gcc.exe'
+        }
+        if ($rvBinDir) {
+            Add-UserPathEntry $rvBinDir
+            $rv = (& riscv32-unknown-elf-gcc -dumpversion 2>$null | Select-Object -First 1)
+            Log-Ok "riscv32-unknown-elf-gcc ready (v$rv @ $rvBinDir)"
+            Add-ActionSummary 'RISC-V GCC' "v$rv ($rvBinDir)"
+        } elseif ($DryRun) {
+            Add-Summary 'RISC-V GCC' 'DRY-RUN' 'pico-sdk-tools riscv-toolchain'
+        } else {
+            Log-Warn 'Optional riscv32-unknown-elf-gcc not installed (only required when targeting Hazard3 RISC-V mode).'
+            Add-Summary 'RISC-V GCC' 'WARN' 'optional / download failed'
+        }
+    } catch {
+        Log-Warn "Could not install RISC-V toolchain automatically: $($_.Exception.Message)"
+        Add-Summary 'RISC-V GCC' 'WARN' 'optional / manual install'
+    }
 }
 
 # ----------------------------- 5. Pico SDK 2.x --------------------------------
@@ -392,11 +503,39 @@ if ($SkipPicotool) {
     Log-Skip "picotool already installed ($ptv)"
     Add-Summary 'picotool' 'SKIP' $ptv
 } else {
-    if ($HasWinget) {
-        Log-Info 'Checking for picotool (Raspberry Pi recommends installing via the Pico Windows SDK Installer / pico-sdk-tools if WinUSB drivers are needed).'
+    $ptDest = Join-Path $ToolsDir 'picotool'
+    $existingPt = if (Test-Path $ptDest) {
+        Get-ChildItem -Path $ptDest -Filter 'picotool.exe' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    } else { $null }
+
+    try {
+        $ptBinDir = if ($existingPt) {
+            Log-Skip "Found existing picotool at $($existingPt.DirectoryName)"
+            $existingPt.DirectoryName
+        } else {
+            Install-PicoSdkToolZip -Label 'picotool' -AssetRegex '^picotool-.*-x64-win\.zip$' -DestDir $ptDest -ExeName 'picotool.exe'
+        }
+        if ($ptBinDir) {
+            Add-UserPathEntry $ptBinDir
+            if (Test-Path (Join-Path $ptBinDir 'picotoolConfig.cmake')) {
+                [Environment]::SetEnvironmentVariable('picotool_DIR', $ptBinDir, 'User')
+                $env:picotool_DIR = $ptBinDir
+                Log-Ok "Set picotool_DIR=$ptBinDir"
+            }
+            $ptv = (& picotool version 2>$null | Select-Object -First 1)
+            Log-Ok "picotool ready ($ptv @ $ptBinDir)"
+            Log-Info 'Note: On Windows, if picotool does not detect your Pico 2 in BOOTSEL mode, install the WinUSB driver for RP2350 Boot via Zadig (https://zadig.akeo.ie).'
+            Add-ActionSummary 'picotool' "$ptv ($ptBinDir)"
+        } elseif ($DryRun) {
+            Add-Summary 'picotool' 'DRY-RUN' 'pico-sdk-tools picotool'
+        } else {
+            Log-Warn 'picotool not installed. You can still download .uf2 and drag-drop onto the RP2350 USB drive, or install manually from https://github.com/raspberrypi/pico-sdk-tools/releases.'
+            Add-Summary 'picotool' 'WARN' 'download failed'
+        }
+    } catch {
+        Log-Warn "Could not install picotool automatically: $($_.Exception.Message)"
+        Add-Summary 'picotool' 'WARN' 'manual install needed'
     }
-    Log-Warn 'picotool not installed. You can still download .uf2 and drag-drop onto the RP2350 USB drive, or install Raspberry Pi pico-sdk-tools.'
-    Add-Summary 'picotool' 'WARN' 'optional / manual WinUSB setup'
 }
 
 # ----------------------------- 7. Readiness Gate ------------------------------

@@ -972,7 +972,8 @@ async function startServer(): Promise<void> {
       return;
     }
     try {
-      const { stdout, stderr } = await execFileAsync('picotool', ['load', '-f', uf2Path], { timeout: 15000 });
+      const picotoolBin = toolchain.picotool.path || 'picotool';
+      const { stdout, stderr } = await execFileAsync(picotoolBin, ['load', '-f', uf2Path], { timeout: 15000 });
       res.json({ ok: true, output: `${stdout}\n${stderr}`.trim() });
     } catch (err) {
       res.status(500).json({

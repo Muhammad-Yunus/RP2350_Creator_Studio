@@ -5,16 +5,16 @@ import type { ArchitectureTarget } from '../../shared/types.ts';
 
 function ToolRow({ label, installed, detail }: { label: string; installed: boolean; detail: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-b-0 text-[12px]">
-      <div className="flex items-center gap-2 min-w-0">
+    <div className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 last:border-b-0 text-[12px]">
+      <div className="flex items-center gap-2 shrink-0">
         {installed ? (
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
         ) : (
           <XCircle className="w-4 h-4 text-slate-400 shrink-0" />
         )}
-        <span className="font-mono font-medium text-slate-800">{label}</span>
+        <span className="font-mono font-medium text-slate-800 whitespace-nowrap">{label}</span>
       </div>
-      <span className="font-mono text-[11px] text-slate-500 truncate">{detail}</span>
+      <span className="font-mono text-[11px] text-slate-500 truncate min-w-0 text-right" title={detail}>{detail}</span>
     </div>
   );
 }
