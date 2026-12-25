@@ -98,6 +98,29 @@ body,
   stroke-linecap: square;
 }
 
+@keyframes wire-flow {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.wire-flow-pulse {
+  stroke-dasharray: 4 10;
+  animation: wire-flow 1.4s linear infinite;
+}
+
+.react-flow__edges {
+  z-index: 1 !important;
+}
+
+.react-flow__edgelabel-renderer {
+  z-index: 20 !important;
+  pointer-events: none;
+}
+
 .react-flow__minimap {
   border-radius: 6px !important;
   border: 1px solid #CBD5E1 !important;

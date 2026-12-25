@@ -47,6 +47,7 @@ function SchematicCanvasInner() {
     onEdgesChange,
     onConnect,
     selectNode,
+    setRightTab,
     addNodeById,
     setShowNodePreviews,
     saveCurrentProject,
@@ -136,6 +137,12 @@ function SchematicCanvasInner() {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onNodeClick={(_e, node) => selectNode(node.id)}
+        onNodeDoubleClick={(_e, node) => {
+          selectNode(node.id);
+          if (!node.data.pioProgram) {
+            setRightTab('properties');
+          }
+        }}
         onPaneClick={() => selectNode(null)}
         onDrop={onDrop}
         onDragOver={onDragOver}

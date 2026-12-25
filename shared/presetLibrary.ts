@@ -145,10 +145,9 @@ const blinkOnboardLed = mkPreset({
   name: 'blink_onboard_led',
   difficulty: 'simple',
   category: 'Starter GPIO',
-  description: 'Minimal RP2350 starter: blink the Raspberry Pi Pico 2 on-board green LED (GP25) from Control_Reg driven by PLL_SYS.',
+  description: 'Minimal RP2350 starter: blink the Raspberry Pi Pico 2 on-board green LED (GP25) directly from Control_LED.',
   nodes: [
-    mkNode('clk_1', 'clock_pll_sys', 16, 16, { instanceName: 'Clock_SYS' }),
-    mkNode('ctrl_1', 'control_reg', 240, 16, {
+    mkNode('ctrl_1', 'control_reg', 16, 16, {
       instanceName: 'Control_LED',
       subtitle: 'LED Toggle Reg',
       outputs: [{ id: 'c0', label: 'led_en', side: 'right', signal: 'digital' }],
@@ -161,14 +160,9 @@ const blinkOnboardLed = mkPreset({
         activeLevel: 'HIGH',
       },
     }),
-    mkPin('pin_led', 'Pin_LED', 25, 'OUT', 496, 64, 'digital', 'green', { driveStrength: '4mA', slewRate: 'SLOW' }),
-    mkNode('core_1', 'core_config', 240, 128, {
-      instanceName: 'Core_M33',
-      properties: { coreMode: 'Dual Cortex-M33 (150 MHz)' },
-    }),
+    mkPin('pin_led', 'Pin_LED', 25, 'OUT', 288, 64, 'digital', 'green', { driveStrength: '4mA', slewRate: 'SLOW' }),
   ],
   edges: [
-    mkEdge('e1', 'clk_1', 'clk_out', 'core_1', 'clk', 'clock'),
     mkEdge('e2', 'ctrl_1', 'c0', 'pin_led', 'in', 'digital'),
   ],
 });
@@ -203,7 +197,7 @@ const pwmLedDimmer = mkPreset({
       instanceName: 'Duty_Ctrl',
       subtitle: 'PWM Duty',
       outputs: [{ id: 'c0', label: 'duty_val', side: 'right', signal: 'digital' }],
-      properties: { bitWidth: 8, initialValue: 1 },
+      properties: { bitWidth: 8, initialValue: 102, dutyCycle: 40 },
     }),
     mkNode('pwm_1', 'pwm_slice', 272, 16, {
       instanceName: 'PWM_LED',
@@ -497,7 +491,9 @@ const st7789SpiDisplay = mkPreset({
     mkPin('pin_dc', 'Pin_LCD_DC', 17, 'OUT', 528, 64, 'digital', 'purple'),
     mkNode('ctrl_bl', 'control_reg', 16, 160, {
       instanceName: 'BL_Ctrl',
+      subtitle: 'PWM Duty',
       outputs: [{ id: 'c0', label: 'bright', side: 'right', signal: 'digital' }],
+      properties: { bitWidth: 8, initialValue: 217, dutyCycle: 85 },
     }),
     mkNode('pwm_bl', 'pwm_slice', 272, 160, {
       instanceName: 'PWM_Backlight',

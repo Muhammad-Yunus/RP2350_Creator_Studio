@@ -79,9 +79,19 @@ export function PicoPinoutPanel() {
 
   const renderPinTag = (pin: PinLabelDef, side: 'left' | 'right', idx: number) => {
     const active = pin.gpio !== undefined ? resources.activePins[pin.gpio] : undefined;
-    const bg = active ? active.color : pin.baseBg;
-    const text = active ? '#FFFFFF' : pin.baseText;
-    const lineColor = active ? active.color : `${pin.baseBg}99`;
+    const isActive = Boolean(active);
+    const bg = active
+      ? active.color
+      : `color-mix(in srgb, ${pin.baseBg} 13%, #FFFFFF)`;
+    const text = active
+      ? '#FFFFFF'
+      : `color-mix(in srgb, ${pin.baseBg} 68%, #0F172A)`;
+    const borderColor = active
+      ? active.color
+      : `color-mix(in srgb, ${pin.baseBg} 30%, #FFFFFF)`;
+    const lineColor = active
+      ? active.color
+      : `color-mix(in srgb, ${pin.baseBg} 32%, #FFFFFF)`;
     const topPct = FIRST_PIN_PCT + idx * PIN_STEP_PCT;
 
     return (
@@ -94,7 +104,7 @@ export function PicoPinoutPanel() {
       >
         {side === 'right' && (
           <span
-            className="w-[7px] h-[1.5px] shrink-0 pointer-events-none"
+            className={`w-[7px] shrink-0 pointer-events-none ${isActive ? 'h-[2px]' : 'h-[1px]'}`}
             style={{ backgroundColor: lineColor }}
           />
         )}
@@ -108,20 +118,21 @@ export function PicoPinoutPanel() {
             }
           }}
           title={active ? `${pin.label} → ${active.label} (${active.category})` : `${pin.label} (unassigned)`}
-          className={`font-mono text-[8.5px] font-bold px-1.5 h-[13px] leading-[13px] rounded-[2.5px] whitespace-nowrap transition-transform hover:scale-105 cursor-pointer text-center tabular-nums ${
-            active ? 'z-20' : 'opacity-95 hover:opacity-100'
+          className={`font-mono text-[8.5px] px-1.5 h-[13px] leading-[11px] rounded-[2.5px] whitespace-nowrap border transition-all hover:scale-105 cursor-pointer text-center tabular-nums ${
+            isActive ? 'z-20 font-bold' : 'font-medium opacity-80 hover:opacity-100'
           }`}
           style={{
             backgroundColor: bg,
             color: text,
-            boxShadow: active ? `0 0 0 1px #FFFFFF, 0 0 4px ${active.color}99` : undefined,
+            borderColor,
+            boxShadow: active ? `0 0 0 1px #FFFFFF, 0 1px 4px ${active.color}88` : undefined,
           }}
         >
           {pin.label}
         </button>
         {side === 'left' && (
           <span
-            className="w-[7px] h-[1.5px] shrink-0 pointer-events-none"
+            className={`w-[7px] shrink-0 pointer-events-none ${isActive ? 'h-[2px]' : 'h-[1px]'}`}
             style={{ backgroundColor: lineColor }}
           />
         )}
@@ -217,8 +228,8 @@ export function PicoPinoutPanel() {
 
           {/* SWD DEBUG bottom callout centered directly under the PCB silkscreen */}
           <div className="flex flex-col items-center mt-0.5 mr-[36px]">
-            <span className="w-[1.5px] h-1.5 bg-slate-400" />
-            <span className="font-mono text-[8px] font-bold px-2 py-[1.5px] rounded-[2.5px] bg-slate-500 text-white tracking-wider">
+            <span className="w-[1px] h-1.5 bg-slate-300" />
+            <span className="font-mono text-[8px] font-medium px-2 py-[1.5px] rounded-[2.5px] bg-slate-100 text-slate-500 border border-slate-200 tracking-wider">
               DEBUG (SWD)
             </span>
           </div>

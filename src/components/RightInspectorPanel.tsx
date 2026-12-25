@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore.ts';
 import { serialSession } from './BottomTerminalPanel.tsx';
-import type { SchematicNode, TelemetrySample } from '../../shared/types.ts';
+import type { SchematicEdge, SchematicNode, TelemetrySample } from '../../shared/types.ts';
 
 function parseTelemetryLine(raw: string): TelemetrySample | null {
   // Format emitted by generated RP2350 firmware: TEL:<tick>,<ch0>,<ch1>,<ch2>,<ch3>,<adc_raw>
@@ -171,6 +171,8 @@ const FIELD_CLS =
 
 function ComponentPropertiesForm({
   selectedNode,
+  nodes,
+  edges,
   compact,
   pinoutLocked,
   onUpdateData,
@@ -179,6 +181,8 @@ function ComponentPropertiesForm({
   onDelete,
 }: {
   selectedNode: SchematicNode | null;
+  nodes: SchematicNode[];
+  edges: SchematicEdge[];
   compact?: boolean;
   pinoutLocked: boolean;
   onUpdateData: (id: string, patch: Partial<SchematicNode['data']>) => void;
@@ -194,6 +198,7 @@ function ComponentPropertiesForm({
     );
   }
 
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const p = selectedNode.data.properties;
   const cat = selectedNode.data.catalogId;
   const shape = selectedNode.data.shape;
@@ -206,6 +211,31 @@ function ComponentPropertiesForm({
   const isUartBlock = cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart';
   const isReg = cat === 'control_reg' || cat === 'status_reg';
   const protocolOptions = PROTOCOL_OPTIONS_BY_CATALOG[cat];
+
+  // Context-aware wiring links to prevent duplicate settings
+  const pwmOutPinNode = isPwm
+    ? edges
+        .filter((e) => e.source === selectedNode.id)
+        .map((e) => nodeById.get(e.target))
+        .find((n) => n && n.data.shape === 'pin' && n.data.properties.direction !== 'IN') || null
+    : null;
+  const pwmDutyCtrlNode = isPwm
+    ? edges
+        .filter((e) => e.target === selectedNode.id && (e.targetHandle === 'duty' || e.data?.signal !== 'clock'))
+        .map((e) => nodeById.get(e.source))
+        .find((n) => n && n.data.catalogId === 'control_reg') || null
+    : null;
+  const ctrlPwmTargetNodes =
+    cat === 'control_reg'
+      ? edges
+          .filter((e) => e.source === selectedNode.id)
+          .map((e) => nodeById.get(e.target))
+          .filter(
+            (n): n is SchematicNode =>
+              Boolean(n && (n.data.catalogId === 'pwm_slice' || n.data.symbolKind === 'pwm')),
+          )
+      : [];
+  const isCtrlDrivingPwm = ctrlPwmTargetNodes.length > 0;
 
   return (
     <div className="space-y-2.5 text-[11.5px]">
@@ -476,8 +506,8 @@ function ComponentPropertiesForm({
         </>
       )}
 
-      {/* --- GPIO PIN ASSIGNMENT (shared) --- */}
-      {(p.gpio !== undefined || shape === 'pin') && (
+      {/* --- GPIO PIN ASSIGNMENT (hidden on PWM when wired to a Pin Terminal) --- */}
+      {(p.gpio !== undefined || shape === 'pin') && !(isPwm && pwmOutPinNode) && (
         <label className="block">
           <span className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 mb-1">
             <span>GPIO Pin Assignment</span>
@@ -565,33 +595,49 @@ function ComponentPropertiesForm({
       {/* --- PWM SLICE --- */}
       {isPwm && (
         <>
-          <div className="grid grid-cols-2 gap-1.5">
-            <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">PWM Slice</span>
-              <select
-                value={p.pwmSlice ?? 7}
-                onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmSlice', Number(e.target.value))}
-                className={FIELD_CLS}
-              >
-                {Array.from({ length: 12 }, (_, i) => (
-                  <option key={i} value={i}>
-                    Slice {i}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Channel</span>
-              <select
-                value={p.pwmChannel || 'B'}
-                onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmChannel', e.target.value)}
-                className={FIELD_CLS}
-              >
-                <option value="A">Channel A</option>
-                <option value="B">Channel B</option>
-              </select>
-            </label>
-          </div>
+          {pwmOutPinNode ? (
+            <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80">
+              <div className="text-[10px] font-medium text-slate-500">Output Pin Terminal</div>
+              <div className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                {pwmOutPinNode.data.instanceName}
+                {pwmOutPinNode.data.properties.gpio !== undefined && (
+                  <span className="text-slate-500">
+                    {' '}
+                    · PWM{Math.floor(pwmOutPinNode.data.properties.gpio / 2)}
+                    {pwmOutPinNode.data.properties.gpio % 2 === 0 ? 'A' : 'B'}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="block">
+                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">PWM Slice</span>
+                <select
+                  value={p.pwmSlice ?? 7}
+                  onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmSlice', Number(e.target.value))}
+                  className={FIELD_CLS}
+                >
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i} value={i}>
+                      Slice {i}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Channel</span>
+                <select
+                  value={p.pwmChannel || 'B'}
+                  onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmChannel', e.target.value)}
+                  className={FIELD_CLS}
+                >
+                  <option value="A">Channel A</option>
+                  <option value="B">Channel B</option>
+                </select>
+              </label>
+            </div>
+          )}
           {!compact && (
             <>
               <label className="block">
@@ -642,21 +688,30 @@ function ComponentPropertiesForm({
         </label>
       )}
 
-      {!compact && p.dutyCycle !== undefined && (
-        <label className="block">
-          <div className="flex justify-between text-[10.5px] font-medium text-slate-600 mb-1">
-            <span>Duty Cycle</span>
-            <span className="font-mono tabular-nums">{p.dutyCycle}%</span>
+      {!compact && isPwm && pwmDutyCtrlNode ? (
+        <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80">
+          <div className="text-[10px] font-medium text-slate-500">Duty Cycle Source</div>
+          <div className="font-mono text-[11px] font-semibold text-slate-800 truncate tabular-nums">
+            {pwmDutyCtrlNode.data.properties.dutyCycle ?? p.dutyCycle ?? 50}% from {pwmDutyCtrlNode.data.instanceName}
           </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={p.dutyCycle}
-            onChange={(e) => onUpdateProperty(selectedNode.id, 'dutyCycle', Number(e.target.value))}
-            className="w-full accent-[#C51A4A]"
-          />
-        </label>
+        </div>
+      ) : (
+        !compact && !isCtrlDrivingPwm && p.dutyCycle !== undefined && (
+          <label className="block">
+            <div className="flex justify-between text-[10.5px] font-medium text-slate-600 mb-1">
+              <span>Duty Cycle</span>
+              <span className="font-mono tabular-nums">{p.dutyCycle}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={p.dutyCycle}
+              onChange={(e) => onUpdateProperty(selectedNode.id, 'dutyCycle', Number(e.target.value))}
+              className="w-full accent-[#C51A4A]"
+            />
+          </label>
+        )
       )}
 
       {/* --- ADC SAR --- */}
@@ -792,7 +847,7 @@ function ComponentPropertiesForm({
       {/* --- CONTROL / STATUS REGISTER --- */}
       {!compact && isReg && (
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className={cat === 'control_reg' && !isCtrlDrivingPwm ? 'grid grid-cols-2 gap-1.5' : ''}>
             <label className="block">
               <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Bit Width</span>
               <select
@@ -806,7 +861,7 @@ function ComponentPropertiesForm({
                 <option value={8}>8-bit</option>
               </select>
             </label>
-            {cat === 'control_reg' && (
+            {cat === 'control_reg' && !isCtrlDrivingPwm && (
               <label className="block">
                 <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Initial Value</span>
                 <select
@@ -824,7 +879,33 @@ function ComponentPropertiesForm({
             )}
           </div>
 
-          {cat === 'control_reg' && (
+          {cat === 'control_reg' && isCtrlDrivingPwm && (
+            <div className="space-y-2 p-2 rounded-[6px] border border-slate-200 bg-slate-50/70">
+              <div className="flex items-center justify-between text-[10px] text-slate-600">
+                <span className="font-semibold text-slate-700">PWM Duty Cycle</span>
+                <span className="font-mono font-bold text-[#C51A4A] tabular-nums">
+                  {p.dutyCycle ?? ctrlPwmTargetNodes[0].data.properties.dutyCycle ?? 50}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={p.dutyCycle ?? ctrlPwmTargetNodes[0].data.properties.dutyCycle ?? 50}
+                onChange={(e) => {
+                  const pct = Number(e.target.value);
+                  onUpdateProperty(selectedNode.id, 'dutyCycle', pct);
+                  onUpdateProperty(selectedNode.id, 'initialValue', Math.round((pct / 100) * 255));
+                }}
+                className="w-full accent-[#C51A4A]"
+              />
+              <div className="text-[10px] text-slate-500 truncate">
+                Drives: {ctrlPwmTargetNodes.map((n) => n.data.instanceName).join(', ')}
+              </div>
+            </div>
+          )}
+
+          {cat === 'control_reg' && !isCtrlDrivingPwm && (
             <>
               <div className="grid grid-cols-2 gap-1.5">
                 <label className="block">
@@ -856,7 +937,10 @@ function ComponentPropertiesForm({
               {(p.outputMode || 'TOGGLE') === 'TOGGLE' || p.outputMode === 'PULSE' ? (
                 <div className="grid grid-cols-2 gap-1.5">
                   <label className="block">
-                    <span className="block text-[10.5px] font-medium text-slate-600 mb-1">
+                    <span
+                      className="block text-[10.5px] font-medium text-slate-600 mb-1"
+                      title="Shortcut pilihan cepat yang langsung mengisi nilai Interval/Period (ms)"
+                    >
                       {p.outputMode === 'PULSE' ? 'Period Preset' : 'Blink Preset'}
                     </span>
                     <select
@@ -1056,6 +1140,7 @@ export function RightInspectorPanel() {
   const {
     rightTab,
     nodes,
+    edges,
     selectedNodeId,
     baudRate,
     pinoutLocked,
@@ -1279,6 +1364,8 @@ export function RightInspectorPanel() {
                 <div className="px-3 pb-3 flex-1 overflow-y-auto">
                   <ComponentPropertiesForm
                     selectedNode={selectedNode}
+                    nodes={nodes}
+                    edges={edges}
                     compact
                     pinoutLocked={pinoutLocked}
                     onUpdateData={updateNodeData}
@@ -1296,6 +1383,8 @@ export function RightInspectorPanel() {
           <div className="p-3">
             <ComponentPropertiesForm
               selectedNode={selectedNode}
+              nodes={nodes}
+              edges={edges}
               pinoutLocked={pinoutLocked}
               onUpdateData={updateNodeData}
               onUpdateProperty={updateNodeProperty}

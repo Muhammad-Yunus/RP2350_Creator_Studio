@@ -353,6 +353,40 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     periphLines.push(`    adc_select_input(${firstAdcCh}u);`);
   }
 
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const resolvePwmOutPin = (pwm: (typeof pwmNodes)[number]): { gp: number; fromTerminal: boolean; pinName: string | null } => {
+    const outEdge = graph.edges.find((e) => {
+      if (e.source !== pwm.id) return false;
+      const tgt = nodeById.get(e.target);
+      return Boolean(tgt && tgt.data.shape === 'pin' && tgt.data.properties.direction !== 'IN');
+    });
+    if (outEdge) {
+      const tgt = nodeById.get(outEdge.target)!;
+      const gp = getPinNumber(tgt);
+      if (gp !== null) {
+        return { gp, fromTerminal: true, pinName: tgt.data.instanceName };
+      }
+    }
+    return { gp: pwm.data.properties.gpio ?? 15, fromTerminal: false, pinName: null };
+  };
+  const resolvePwmDuty = (pwm: (typeof pwmNodes)[number]): { duty: number; sourceName: string | null } => {
+    const dutyEdge = graph.edges.find((e) => {
+      if (e.target !== pwm.id) return false;
+      const src = nodeById.get(e.source);
+      return Boolean(src && src.data.catalogId === 'control_reg' && (e.targetHandle === 'duty' || e.data?.signal !== 'clock'));
+    });
+    if (dutyEdge) {
+      const src = nodeById.get(dutyEdge.source)!;
+      if (src.data.properties.dutyCycle !== undefined) {
+        return {
+          duty: Math.min(100, Math.max(0, src.data.properties.dutyCycle)),
+          sourceName: src.data.instanceName,
+        };
+      }
+    }
+    return { duty: Math.min(100, Math.max(0, pwm.data.properties.dutyCycle ?? 50)), sourceName: null };
+  };
+
   if (pwmNodes.length > 0) {
     periphLines.push(`    // PWM Slices`);
     const sysHz = graph.sysClockMhz * 1_000_000;
@@ -366,21 +400,29 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
       return unit === 'mhz' ? n * 1_000_000 : unit === 'khz' ? n * 1_000 : n;
     };
     for (const pwm of pwmNodes) {
-      const gp = pwm.data.properties.gpio ?? 15;
-      const duty = Math.min(100, Math.max(0, pwm.data.properties.dutyCycle ?? 50));
+      const outPin = resolvePwmOutPin(pwm);
+      const dutyInfo = resolvePwmDuty(pwm);
+      const gp = outPin.gp;
+      const duty = dutyInfo.duty;
       const wrap = Math.min(65535, Math.max(10, Math.round(pwm.data.properties.pwmWrap ?? 1000)));
       const level = Math.round((duty / 100) * wrap);
       const targetHz = parseFreqHz(pwm.data.properties.frequencyLabel);
       const clkDiv = targetHz
         ? Math.min(255.9375, Math.max(1.0, sysHz / (targetHz * (wrap + 1))))
         : null;
-      const chanExpr =
-        pwm.data.properties.pwmChannel === 'A'
+      const chanExpr = outPin.fromTerminal
+        ? `pwm_gpio_to_channel(${gp}u)`
+        : pwm.data.properties.pwmChannel === 'A'
           ? 'PWM_CHAN_A'
           : pwm.data.properties.pwmChannel === 'B'
             ? 'PWM_CHAN_B'
             : `pwm_gpio_to_channel(${gp}u)`;
-      periphLines.push(`    { // ${pwm.data.instanceName}${pwm.data.properties.frequencyLabel ? ` (${pwm.data.properties.frequencyLabel})` : ''}`);
+      const commentParts = [
+        pwm.data.properties.frequencyLabel || '',
+        `duty ${duty}%${dutyInfo.sourceName ? ` from ${dutyInfo.sourceName}` : ''}`,
+        outPin.pinName ? `-> ${outPin.pinName}` : `-> GP${gp}`,
+      ].filter(Boolean);
+      periphLines.push(`    { // ${pwm.data.instanceName} (${commentParts.join(', ')})`);
       periphLines.push(`        gpio_set_function(${gp}u, GPIO_FUNC_PWM);`);
       periphLines.push(`        uint slice = pwm_gpio_to_slice_num(${gp}u);`);
       if (clkDiv !== null) {
@@ -449,7 +491,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
 
   // Determine GPIO pins already claimed by dedicated hardware peripherals so we never fight them with gpio_put()
   const peripheralGp = new Set<number>();
-  for (const pwm of pwmNodes) peripheralGp.add(pwm.data.properties.gpio ?? 15);
+  for (const pwm of pwmNodes) peripheralGp.add(resolvePwmOutPin(pwm).gp);
   for (const u of uartNodes) {
     const isUart1 = (u.data.properties.protocol || '').toUpperCase().startsWith('UART1');
     peripheralGp.add(u.data.properties.uartTxPin ?? (isUart1 ? 4 : 0));
@@ -480,7 +522,6 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     outName: string;
   }
 
-  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   const ctrlOutputs: CtrlOutSpec[] = [];
   const mirrorPins: Array<{ outGp: number; inGp: number; invert: boolean; name: string }> = [];
   const dffLatches: DffLatchSpec[] = [];
