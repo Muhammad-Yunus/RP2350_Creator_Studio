@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BaseEdge, EdgeLabelRenderer, useEdges, useNodes, type EdgeProps } from '@xyflow/react';
+import { BaseEdge, EdgeLabelRenderer, Position, useEdges, useNodes, type EdgeProps } from '@xyflow/react';
 import { SIGNAL_COLORS, type SchematicEdge, type SchematicNode } from '../../../shared/types.ts';
 import { routeOrthogonalEdge, type Point, type Rect } from '../../utils/orthogonalRouter.ts';
 
@@ -251,6 +251,8 @@ export function OrthogonalEdge({
   sourceY,
   targetX,
   targetY,
+  sourcePosition,
+  targetPosition,
   selected,
   data,
 }: EdgeProps<SchematicEdge>) {
@@ -304,8 +306,10 @@ export function OrthogonalEdge({
       targetId: target,
       nodes: nodeRects,
       channelOffset: laneOffset,
+      sourceDir: sourcePosition === Position.Left ? 'left' : 'right',
+      targetDir: targetPosition === Position.Left ? 'left' : 'right',
     });
-  }, [nodeRects, id, source, target, sourceX, sourceY, targetX, targetY]);
+  }, [nodeRects, id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
 
   const display = useMemo(
     () => resolveWireDisplay(srcNode, tgtNode, allNodes, allEdges, liveLogicalOn),

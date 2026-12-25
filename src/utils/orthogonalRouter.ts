@@ -116,8 +116,23 @@ export function routeOrthogonalEdge(params: {
   targetId: string;
   nodes: Rect[];
   channelOffset?: number;
+  sourceDir?: 'left' | 'right';
+  targetDir?: 'left' | 'right';
 }): { path: string; points: Point[] } {
-  const { sourceX, sourceY, targetX, targetY, sourceId, targetId, nodes, channelOffset = 0 } = params;
+  const {
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+    sourceId,
+    targetId,
+    nodes,
+    channelOffset = 0,
+    sourceDir = 'right',
+    targetDir = 'left',
+  } = params;
+  const sVec = sourceDir === 'left' ? -1 : 1;
+  const tVec = targetDir === 'left' ? -1 : 1;
 
   const start: Point = { x: sourceX, y: sourceY };
   const end: Point = { x: targetX, y: targetY };
@@ -142,8 +157,12 @@ export function routeOrthogonalEdge(params: {
     h: n.h + 8,
   }));
 
-  // 1) Dead-straight horizontal wire (0 bends) if essentially level and clear
-  if (Math.abs(sourceY - targetY) <= 2.5 && targetX > sourceX) {
+  // 1) Dead-straight horizontal wire (0 bends) if essentially level, facing each other, and clear
+  if (
+    Math.abs(sourceY - targetY) <= 2.5 &&
+    sourceDir !== targetDir &&
+    sVec * (targetX - sourceX) > 0
+  ) {
     const levelY = snap((sourceY + targetY) / 2);
     const pts = [
       { x: snap(sourceX), y: levelY },
@@ -154,10 +173,12 @@ export function routeOrthogonalEdge(params: {
     }
   }
 
-  // 2) Clean 2-bend Z-channel for forward wires (tries grid-snapped midpoint + corridors)
-  if (targetX >= sourceX + PORT_STUB * 1.5) {
-    const minX = Math.ceil((sourceX + PORT_STUB) / GRID) * GRID;
-    const maxX = Math.floor((targetX - PORT_STUB) / GRID) * GRID;
+  // 2) Clean 2-bend Z-channel for facing ports (works both left->right and right->left)
+  if (sourceDir !== targetDir && sVec * (targetX - sourceX) >= PORT_STUB * 1.5) {
+    const loX = Math.min(sourceX, targetX);
+    const hiX = Math.max(sourceX, targetX);
+    const minX = Math.ceil((loX + PORT_STUB) / GRID) * GRID;
+    const maxX = Math.floor((hiX - PORT_STUB) / GRID) * GRID;
     const mid = snap((sourceX + targetX) / 2 + snap(channelOffset));
     const candidateXs: number[] = [];
     const seen = new Set<number>();
@@ -193,11 +214,25 @@ export function routeOrthogonalEdge(params: {
     }
   }
 
-  // 3) Clean 4-bend U-channel around source/target when target sits left of source
+  // 3) Clean bracket / U-channel respecting exit & entry directions
   const sPt: Point = { x: snap(sourceX), y: snap(sourceY) };
   const tPt: Point = { x: snap(targetX), y: snap(targetY) };
-  const exitPt: Point = { x: sPt.x + PORT_STUB, y: sPt.y };
-  const enterPt: Point = { x: tPt.x - PORT_STUB, y: tPt.y };
+  const exitPt: Point = { x: sPt.x + sVec * PORT_STUB, y: sPt.y };
+  const enterPt: Point = { x: tPt.x + tVec * PORT_STUB, y: tPt.y };
+
+  // Same-side C-bracket (e.g. uart.data_out -> uart.data_in echo loopback on the left edge)
+  if (sourceDir === targetDir) {
+    const bracketX = sourceDir === 'left' ? Math.min(exitPt.x, enterPt.x) : Math.max(exitPt.x, enterPt.x);
+    const pts = simplifyPolyline([
+      sPt,
+      { x: bracketX, y: sPt.y },
+      { x: bracketX, y: tPt.y },
+      tPt,
+    ]);
+    if (isPolylineClear(pts, obstacles)) {
+      return { path: pointsToSvgPath(pts), points: pts };
+    }
+  }
 
   const sourceRect = nodes.find((n) => n.id === sourceId);
   const targetRect = nodes.find((n) => n.id === targetId);
@@ -293,13 +328,14 @@ export function routeOrthogonalEdge(params: {
   const cameFrom = new Map<NodeKey, { x: number; y: number; dir: number; prev: NodeKey | null }>();
   const open: Array<{ x: number; y: number; dir: number; f: number; g: number; k: NodeKey }> = [];
 
-  const startKey = keyOf(gStart.x, gStart.y, 0);
+  const startDir = sourceDir === 'left' ? 1 : 0;
+  const startKey = keyOf(gStart.x, gStart.y, startDir);
   gScore.set(startKey, 0);
-  cameFrom.set(startKey, { x: gStart.x, y: gStart.y, dir: 0, prev: null });
+  cameFrom.set(startKey, { x: gStart.x, y: gStart.y, dir: startDir, prev: null });
   open.push({
     x: gStart.x,
     y: gStart.y,
-    dir: 0,
+    dir: startDir,
     g: 0,
     f: Math.abs(gEnd.x - gStart.x) + Math.abs(gEnd.y - gStart.y),
     k: startKey,
