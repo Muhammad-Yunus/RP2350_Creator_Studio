@@ -122,6 +122,7 @@ export function LiveProbeAnalytics({
         }
         const rms = vals.length > 0 ? Math.sqrt(variance / vals.length) : 0;
         const cur = vals.length > 0 ? vals[vals.length - 1] : null;
+        const isVoltScale = vals.length > 0 && max <= 5.5 && vals.some((v) => !Number.isInteger(v));
         return {
           ch,
           color,
@@ -133,6 +134,7 @@ export function LiveProbeAnalytics({
           avg,
           rms,
           peakTick: maxIdx >= 0 ? samples[maxIdx].tick : null,
+          isVoltScale,
         };
       }
 
@@ -176,10 +178,12 @@ export function LiveProbeAnalytics({
     });
   }, [channels, samples]);
 
-  const toVoltStr = (raw: number): string => {
-    const v = raw <= 5 ? raw : (raw * vrefVolts) / 4095;
+  const toVoltStr = (raw: number, isVoltScale = false): string => {
+    const v = isVoltScale ? raw : (raw * vrefVolts) / 4095;
     return `${v.toFixed(2)}V`;
   };
+
+  const csvEscape = (value: unknown): string => `"${String(value).replace(/"/g, '""')}"`;
 
   const handleExportCsv = () => {
     if (samples.length === 0 || channels.length === 0) return;
@@ -199,10 +203,10 @@ export function LiveProbeAnalytics({
   const handleExportEvents = () => {
     const rows: string[] = ['kind,tick,timestamp_ms,label,detail'];
     for (const ev of decodedEvents) {
-      rows.push(`decode:${ev.kind},${ev.tick},${ev.ts},"${ev.label}","${ev.detail}"`);
+      rows.push(`decode:${ev.kind},${ev.tick},${ev.ts},${csvEscape(ev.label)},${csvEscape(ev.detail)}`);
     }
     for (const ev of triggerEvents) {
-      rows.push(`trigger,${ev.tick},${ev.ts},"${ev.summary}","${ev.value}"`);
+      rows.push(`trigger,${ev.tick},${ev.ts},${csvEscape(ev.summary)},${csvEscape(ev.value)}`);
     }
     if (rows.length <= 1) return;
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -297,7 +301,7 @@ export function LiveProbeAnalytics({
                           {m.ch.pin && <span className="font-mono text-[9px] text-slate-500">{m.ch.pin}</span>}
                         </div>
                         <span className="font-mono text-[10px] font-bold text-slate-900 tabular-nums shrink-0">
-                          {m.cur !== null ? `${Math.round(m.cur)} (${toVoltStr(m.cur)})` : '—'}
+                          {m.cur !== null ? `${m.isVoltScale ? m.cur.toFixed(2) : Math.round(m.cur)} (${toVoltStr(m.cur, m.isVoltScale)})` : '—'}
                         </span>
                       </div>
                       <div className="grid grid-cols-4 gap-1 font-mono text-[9.5px] tabular-nums">
@@ -320,7 +324,7 @@ export function LiveProbeAnalytics({
                       </div>
                       <div className="flex items-center justify-between font-mono text-[9px] text-slate-500 tabular-nums">
                         <span>
-                          σ {m.rms.toFixed(1)} · Vpp {toVoltStr(m.pkPk)}
+                          σ {m.rms.toFixed(1)} · Vpp {toVoltStr(m.pkPk, m.isVoltScale)}
                         </span>
                         {m.peakTick !== null && <span>peak #{m.peakTick}</span>}
                       </div>

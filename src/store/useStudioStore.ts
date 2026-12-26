@@ -805,13 +805,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   deleteNode: (nodeId) => {
+    const target = get().nodes.find((n) => n.id === nodeId);
+    if (!target) return;
     set((s) => {
-      const target = s.nodes.find((n) => n.id === nodeId);
-      if (!target) return s;
       const nextNodes = s.nodes.filter((n) => n.id !== nodeId);
       const nextEdges = s.edges.filter((e) => e.source !== nodeId && e.target !== nodeId);
       const analysis = analyzeSchematic(buildGraphFromState({ ...s, nodes: nextNodes, edges: nextEdges }));
-      s.addSystemLog('info', `Removed ${target.data.instanceName}`, 'canvas');
       return {
         historyPast: pushUndo(s),
         historyFuture: [],
@@ -825,6 +824,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         resources: analysis.resources,
       };
     });
+    get().addSystemLog('info', `Removed ${target.data.instanceName}`, 'canvas');
   },
 
   deleteSelected: () => {
@@ -833,13 +833,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   undo: () => {
+    if (get().historyPast.length === 0) return;
     set((s) => {
       if (s.historyPast.length === 0) return s;
       const prev = s.historyPast[s.historyPast.length - 1];
       const nextPast = s.historyPast.slice(0, -1);
       const curSnap: GraphSnapshot = { nodes: structuredClone(s.nodes), edges: structuredClone(s.edges) };
       const analysis = analyzeSchematic(buildGraphFromState({ ...s, nodes: prev.nodes, edges: prev.edges }));
-      s.addSystemLog('info', 'Undo schematic change.', 'edit');
       return {
         nodes: prev.nodes,
         edges: prev.edges,
@@ -850,15 +850,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         resources: analysis.resources,
       };
     });
+    get().addSystemLog('info', 'Undo schematic change.', 'edit');
   },
 
   redo: () => {
+    if (get().historyFuture.length === 0) return;
     set((s) => {
       if (s.historyFuture.length === 0) return s;
       const [next, ...rest] = s.historyFuture;
       const curSnap: GraphSnapshot = { nodes: structuredClone(s.nodes), edges: structuredClone(s.edges) };
       const analysis = analyzeSchematic(buildGraphFromState({ ...s, nodes: next.nodes, edges: next.edges }));
-      s.addSystemLog('info', 'Redo schematic change.', 'edit');
       return {
         nodes: next.nodes,
         edges: next.edges,
@@ -869,6 +870,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         resources: analysis.resources,
       };
     });
+    get().addSystemLog('info', 'Redo schematic change.', 'edit');
   },
 
   recomputeAnalysis: () => {

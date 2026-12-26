@@ -1,41 +1,96 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, ArrowDown, ArrowUp, CheckCircle2, Plus, Trash2, Zap } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, CheckCircle2, Info, Plus, Trash2, Zap } from 'lucide-react';
 import { compilePioProgramText } from '../../shared/codegen.ts';
 import { maxDelayForSideSet, validateAndAssemblePio } from '../../shared/pioAssembler.ts';
+import { simulatePioProgram } from '../../shared/pioSimulator.ts';
 import type { PioInstruction, PioOpcode, PioProgramConfig } from '../../shared/types.ts';
 import { useStudioStore } from '../store/useStudioStore.ts';
 import { CodeMirrorSurface } from './CodeViewerPanel.tsx';
 
 const OPCODES: PioOpcode[] = ['PULL', 'OUT', 'IN', 'PUSH', 'SET', 'WAIT', 'JMP', 'NOP', 'MOV', 'IRQ'];
 
-function StaticPioTiming({ assembled, sideSetBits }: { assembled: ReturnType<typeof validateAndAssemblePio>; sideSetBits: number }) {
-  const cycles = useMemo(() => {
-    const out: Array<{ pc: number; opcode: string; side: number; pinHigh: number }> = [];
-    let sideState = 0;
-    let pinState = 0;
-    for (const line of assembled.lines) {
-      if (sideSetBits > 0 && line.sideSet !== null) {
-        sideState = line.sideSet;
-      }
-      if (line.opcode === 'SET' && /pins,\s*1/.test(line.source)) pinState = 1;
-      if (line.opcode === 'SET' && /pins,\s*0/.test(line.source)) pinState = 0;
-      const total = 1 + Math.max(0, line.delay);
-      for (let c = 0; c < total && out.length < 48; c++) {
-        out.push({ pc: line.pc, opcode: line.opcode, side: sideState > 0 ? 1 : 0, pinHigh: pinState });
-      }
-    }
-    return out;
-  }, [assembled, sideSetBits]);
+function formatSimTime(ns: number): string {
+  if (ns >= 1000) return `${(ns / 1000).toFixed(2)} µs`;
+  return `${ns >= 100 ? Math.round(ns) : ns.toFixed(1)} ns`;
+}
 
-  if (cycles.length === 0) return null;
+function PioCycleTimingSimulator({
+  sourceText,
+  sysClockMhz,
+  clockDiv,
+  sideSetBits,
+  maxDelay,
+}: {
+  sourceText: string;
+  sysClockMhz: number;
+  clockDiv: number;
+  sideSetBits: number;
+  maxDelay: number;
+}) {
+  const [maxCycles, setMaxCycles] = useState<number>(48);
+  const [txHex, setTxHex] = useState<string>('0xA55A00FF');
+  const [inPin, setInPin] = useState<0 | 1>(0);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const cellW = 14;
-  const width = Math.max(260, cycles.length * cellW + 16);
+  const txWord = useMemo(() => {
+    const cleaned = txHex.trim();
+    const parsed = cleaned.startsWith('0x') || cleaned.startsWith('0X') ? parseInt(cleaned, 16) : parseInt(cleaned, 10);
+    return Number.isFinite(parsed) ? parsed >>> 0 : 0xa55a00ff;
+  }, [txHex]);
+
+  const sim = useMemo(
+    () =>
+      simulatePioProgram({
+        sourceText,
+        sysClockMhz,
+        clockDiv,
+        maxCycles,
+        txWord,
+        inputPin: inPin,
+      }),
+    [sourceText, sysClockMhz, clockDiv, maxCycles, txWord, inPin],
+  );
+
+  if (sim.cycles.length === 0) return null;
+
+  const cellW = 16;
+  const labelW = 62;
+  const svgW = labelW + sim.cycles.length * cellW + 12;
+
+  const sideLanes = Math.min(2, Math.max(0, sideSetBits));
+  const lanes: Array<{ name: string; color: string; vals: number[]; isClock?: boolean }> = [
+    { name: 'SM_CLK', color: '#3B82F6', vals: [], isClock: true },
+  ];
+  for (let b = 0; b < sideLanes; b++) {
+    lanes.push({
+      name: `SIDE[${b}]`,
+      color: b === 0 ? '#34D399' : '#2DD4BF',
+      vals: sim.cycles.map((c) => (c.sideVal >>> b) & 1),
+    });
+  }
+  lanes.push({
+    name: 'PIN[0]',
+    color: '#FBBF24',
+    vals: sim.cycles.map((c) => c.pinVal & 1),
+  });
+  if (sim.cycles.some((c) => c.irqVal > 0)) {
+    lanes.push({
+      name: 'IRQ',
+      color: '#FB7185',
+      vals: sim.cycles.map((c) => c.irqVal & 1),
+    });
+  }
+
+  const rowH = 22;
+  const headerH = 18;
+  const pcBarH = 16;
+  const svgH = headerH + lanes.length * rowH + pcBarH + 8;
 
   const buildWave = (vals: number[], yHigh: number, yLow: number) => {
-    let d = `M 8 ${vals[0] ? yHigh : yLow}`;
+    if (vals.length === 0) return '';
+    let d = `M ${labelW} ${vals[0] ? yHigh : yLow}`;
     vals.forEach((v, i) => {
-      const x = 8 + i * cellW;
+      const x = labelW + i * cellW;
       const y = v ? yHigh : yLow;
       d += ` L ${x} ${y} L ${x + cellW} ${y}`;
     });
@@ -43,35 +98,221 @@ function StaticPioTiming({ assembled, sideSetBits }: { assembled: ReturnType<typ
   };
 
   const clkPath = (() => {
-    let d = 'M 8 18';
-    cycles.forEach((_c, i) => {
-      const x = 8 + i * cellW;
-      d += ` L ${x} 6 L ${x + cellW / 2} 6 L ${x + cellW / 2} 18 L ${x + cellW} 18`;
+    const yHigh = headerH + 4;
+    const yLow = headerH + rowH - 5;
+    let d = `M ${labelW} ${yLow}`;
+    sim.cycles.forEach((_c, i) => {
+      const x = labelW + i * cellW;
+      d += ` L ${x} ${yHigh} L ${x + cellW / 2} ${yHigh} L ${x + cellW / 2} ${yLow} L ${x + cellW} ${yLow}`;
     });
     return d;
   })();
 
+  // Group consecutive cycles running the same PC into instruction blocks
+  const pcSpans: Array<{ start: number; end: number; pc: number; opcode: string; stalled: boolean; wrapped: boolean }> = [];
+  for (let i = 0; i < sim.cycles.length; i++) {
+    const c = sim.cycles[i];
+    const last = pcSpans[pcSpans.length - 1];
+    if (last && last.pc === c.pc && last.stalled === c.stalled && !sim.cycles[i - 1]?.wrapped) {
+      last.end = i;
+      if (c.wrapped) last.wrapped = true;
+    } else {
+      pcSpans.push({ start: i, end: i, pc: c.pc, opcode: c.opcode, stalled: c.stalled, wrapped: c.wrapped });
+    }
+  }
+
+  const active = hoverIdx !== null ? sim.cycles[hoverIdx] : sim.cycles[sim.cycles.length - 1];
+  const tickStep = Math.max(4, Math.ceil(8 / (cellW / 16)));
+
   return (
     <div className="bg-[#0F172A] border-t border-slate-800 px-3 py-2 text-slate-200 shrink-0">
-      <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5">
-        <span>Static PIO Cycle Derivation ({cycles.length} cycles across {assembled.instructionCount} ops)</span>
-        <span className="tabular-nums">side_set={sideSetBits}b · max_delay={assembled.maxDelay}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-300 mb-1.5">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-white">Cycle-Accurate PIO Simulator</span>
+          <span className="text-slate-400 tabular-nums">
+            {formatSimTime(sim.cycleNs)}/cyc · wrap {sim.wrapTarget}→{sim.wrap} · side={sideSetBits}b · max_d={maxDelay}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1 text-slate-400">
+            <span>TX</span>
+            <input
+              type="text"
+              value={txHex}
+              onChange={(e) => setTxHex(e.target.value)}
+              className="w-24 px-1 py-0.5 bg-slate-900 border border-slate-700 rounded-[2px] text-[10px] text-amber-300 font-mono focus:outline-none focus:border-slate-500"
+              title="32-bit TX FIFO word shifted into OSR"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => setInPin(inPin === 0 ? 1 : 0)}
+            className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
+              inPin === 1
+                ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
+                : 'bg-slate-900 border-slate-700 text-slate-400'
+            }`}
+            title="Toggle external input pin level for IN / WAIT / JMP pin"
+          >
+            IN={inPin}
+          </button>
+          <select
+            value={maxCycles}
+            onChange={(e) => setMaxCycles(Number(e.target.value))}
+            className="px-1 py-0.5 bg-slate-900 border border-slate-700 rounded-[2px] text-[10px] text-slate-200 cursor-pointer"
+          >
+            <option value={32}>32 cyc</option>
+            <option value={48}>48 cyc</option>
+            <option value={64}>64 cyc</option>
+            <option value={96}>96 cyc</option>
+          </select>
+        </div>
       </div>
-      <div className="overflow-x-auto">
-        <svg width={width} height={70} className="block">
-          <path d={clkPath} fill="none" stroke="#3B82F6" strokeWidth="1.4" />
-          <path d={buildWave(cycles.map((c) => c.side), 26, 40)} fill="none" stroke="#34D399" strokeWidth="1.6" />
-          <path d={buildWave(cycles.map((c) => c.pinHigh), 50, 64)} fill="none" stroke="#FBBF24" strokeWidth="1.6" />
-          {cycles.map((c, i) => (
-            <line key={i} x1={8 + i * cellW} y1={4} x2={8 + i * cellW} y2={66} stroke="#1E293B" strokeWidth="0.7" />
+
+      <div className="overflow-x-auto rounded-[2px] border border-slate-800 bg-[#0B1220]">
+        <svg
+          width={svgW}
+          height={svgH}
+          className="block select-none"
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const mx = e.clientX - rect.left - labelW;
+            const idx = Math.floor(mx / cellW);
+            setHoverIdx(idx >= 0 && idx < sim.cycles.length ? idx : null);
+          }}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          {/* Time ruler */}
+          {sim.cycles.map((c, i) =>
+            i % tickStep === 0 ? (
+              <g key={`t_${i}`}>
+                <line
+                  x1={labelW + i * cellW}
+                  y1={headerH - 4}
+                  x2={labelW + i * cellW}
+                  y2={svgH - 4}
+                  stroke="#1E293B"
+                  strokeWidth={0.8}
+                />
+                <text
+                  x={labelW + i * cellW + 2}
+                  y={11}
+                  fill="#64748B"
+                  fontSize="8.5"
+                  fontFamily="ui-monospace, monospace"
+                >
+                  {formatSimTime(c.timeNs)}
+                </text>
+              </g>
+            ) : null,
+          )}
+
+          {/* Grid dividers */}
+          {sim.cycles.map((_c, i) => (
+            <line
+              key={`g_${i}`}
+              x1={labelW + i * cellW}
+              y1={headerH}
+              x2={labelW + i * cellW}
+              y2={headerH + lanes.length * rowH}
+              stroke="#1E293B"
+              strokeWidth={0.45}
+            />
           ))}
+
+          {/* Waveform lanes */}
+          {lanes.map((lane, lIdx) => {
+            const yTop = headerH + lIdx * rowH;
+            const yHigh = yTop + 4;
+            const yLow = yTop + rowH - 5;
+            return (
+              <g key={lane.name}>
+                <text
+                  x={6}
+                  y={yTop + rowH / 2 + 3}
+                  fill={lane.color}
+                  fontSize="9"
+                  fontWeight="600"
+                  fontFamily="ui-monospace, monospace"
+                >
+                  {lane.name}
+                </text>
+                {lane.isClock ? (
+                  <path d={clkPath} fill="none" stroke={lane.color} strokeWidth="1.4" />
+                ) : (
+                  <path d={buildWave(lane.vals, yHigh, yLow)} fill="none" stroke={lane.color} strokeWidth="1.6" />
+                )}
+              </g>
+            );
+          })}
+
+          {/* PC / Opcode execution strip */}
+          <text
+            x={6}
+            y={headerH + lanes.length * rowH + 12}
+            fill="#94A3B8"
+            fontSize="8.5"
+            fontFamily="ui-monospace, monospace"
+          >
+            PC / OP
+          </text>
+          {pcSpans.map((sp, i) => {
+            const x = labelW + sp.start * cellW;
+            const w = (sp.end - sp.start + 1) * cellW;
+            const y = headerH + lanes.length * rowH + 2;
+            const fill = sp.stalled ? '#7F1D1D' : sp.wrapped ? '#312E81' : '#1E293B';
+            const stroke = sp.stalled ? '#F87171' : sp.wrapped ? '#818CF8' : '#334155';
+            return (
+              <g key={`pc_${i}`}>
+                <rect x={x + 0.5} y={y} width={Math.max(2, w - 1)} height={pcBarH - 2} rx={2} fill={fill} stroke={stroke} strokeWidth={0.8} />
+                {w >= 26 && (
+                  <text
+                    x={x + w / 2}
+                    y={y + 10}
+                    textAnchor="middle"
+                    fill="#E2E8F0"
+                    fontSize="8"
+                    fontFamily="ui-monospace, monospace"
+                  >
+                    {sp.stalled ? 'WAIT' : `${sp.pc}:${sp.opcode}`}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Hover cursor */}
+          {hoverIdx !== null && (
+            <line
+              x1={labelW + hoverIdx * cellW + cellW / 2}
+              y1={headerH}
+              x2={labelW + hoverIdx * cellW + cellW / 2}
+              y2={svgH - 2}
+              stroke="#E2E8F0"
+              strokeWidth={1}
+              strokeDasharray="2 2"
+            />
+          )}
         </svg>
       </div>
-      <div className="flex items-center gap-4 text-[9.5px] font-mono text-slate-400 mt-1">
-        <span className="text-blue-400">SM_CLK</span>
-        <span className="text-emerald-400">SIDE_SET</span>
-        <span className="text-amber-400">SET_PIN</span>
-      </div>
+
+      {active && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono text-slate-400 mt-1 tabular-nums">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-white">#{active.cycle} ({formatSimTime(active.timeNs)})</span>
+            <span className="text-sky-300">PC={active.pc} {active.opcode}</span>
+            <span>X={active.x}</span>
+            <span>Y={active.y}</span>
+            <span>OSR_rem={active.osrRemaining}b</span>
+            <span>SIDE=0b{active.sideVal.toString(2).padStart(Math.max(1, sideSetBits), '0')}</span>
+            <span className="text-amber-300">PIN={active.pinVal}</span>
+            {active.stalled && <span className="text-rose-400 font-semibold">STALLED</span>}
+            {active.pushed && <span className="text-emerald-400 font-semibold">RX_PUSH</span>}
+            {active.wrapped && <span className="text-indigo-300 font-semibold">WRAP</span>}
+          </div>
+          <span className="text-slate-500 truncate max-w-[260px]">{active.source}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -88,6 +329,7 @@ export function VisualPioStudio() {
   } = useStudioStore();
 
   const pioNodes = nodes.filter((n) => n.data.pioProgram);
+  const hstxNodes = nodes.filter((n) => n.data.catalogId === 'hstx_dvi');
   const currentNode = pioNodes.find((n) => n.id === activePioNodeId) || pioNodes[0] || null;
   const [dragIdx, setDragIdx] = useState<number | null>(null);
 
@@ -189,6 +431,15 @@ export function VisualPioStudio() {
             {assembled.valid ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
             {assembled.valid ? 'pioasm OK' : `${assembled.errors.length} error(s)`}
           </span>
+          {hstxNodes.length > 0 && (
+            <span
+              className="hidden xl:inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-purple-50 text-purple-800 border border-purple-200 rounded-[2px]"
+              title="On RP2350 hardware, HSTX DVI is a dedicated TMDS peripheral (GP12–GP15), not a PIO state machine."
+            >
+              <Info className="w-3 h-3" />
+              {hstxNodes.map((n) => n.data.instanceName).join(', ')} uses hardware HSTX (not PIO)
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
@@ -429,7 +680,13 @@ export function VisualPioStudio() {
               onChange={(nextText) => patchProgram({ rawCode: nextText, useRaw: true })}
             />
           </div>
-          <StaticPioTiming assembled={assembled} sideSetBits={prog.sideSetBits} />
+          <PioCycleTimingSimulator
+            sourceText={generatedCode}
+            sysClockMhz={sysClockMhz}
+            clockDiv={prog.clockDiv}
+            sideSetBits={prog.sideSetBits}
+            maxDelay={maxDelay}
+          />
         </div>
       </div>
     </div>

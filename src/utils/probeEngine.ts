@@ -89,6 +89,18 @@ export function evaluateTriggers(
   const events: TriggerEvent[] = [];
   const tag = ch.pin || ch.label;
 
+  let chMax = -Infinity;
+  let hasFraction = false;
+  if (ch.kind !== 'digital') {
+    for (const s of samples) {
+      const v = s.values[ch.key];
+      if (v === undefined) continue;
+      if (v > chMax) chMax = v;
+      if (!Number.isInteger(v)) hasFraction = true;
+    }
+  }
+  const isVoltScale = hasFraction && chMax <= 5.5;
+
   for (let i = 1; i < samples.length; i++) {
     const prev = samples[i - 1].values[ch.key];
     const cur = samples[i].values[ch.key];
@@ -116,7 +128,7 @@ export function evaluateTriggers(
       }
     } else {
       const thr = config.threshold;
-      const vStr = cur <= 5 ? `${cur.toFixed(2)}V` : `${((cur * vrefVolts) / 4095).toFixed(2)}V`;
+      const vStr = isVoltScale ? `${cur.toFixed(2)}V` : `${((cur * vrefVolts) / 4095).toFixed(2)}V`;
       if (config.analogMode === 'cross_up' && prev < thr && cur >= thr) {
         events.push({
           id: `trg_${samples[i].tick}_${i}`,

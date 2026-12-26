@@ -73,6 +73,9 @@ export function TopHeaderBar() {
     fetchToolchain,
     addSystemLog,
     setBottomTab,
+    recomputeAnalysis,
+    bottomPanelCollapsed,
+    setBottomPanelCollapsed,
   } = useStudioStore();
 
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -90,7 +93,11 @@ export function TopHeaderBar() {
 
   const handleExportZip = async () => {
     if (!projectSlug) return;
-    await saveCurrentProject();
+    const ok = await saveCurrentProject();
+    if (!ok) {
+      setOpenMenu(null);
+      return;
+    }
     const url = `/api/projects/${encodeURIComponent(projectSlug)}/export.zip`;
     const a = document.createElement('a');
     a.href = url;
@@ -169,17 +176,19 @@ export function TopHeaderBar() {
                         <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
                           Open Project
                         </div>
-                        {projectsList.slice(0, 6).map((p) => (
-                          <button
-                            key={p.slug}
-                            type="button"
-                            onClick={() => { void loadProjectBySlug(p.slug); setOpenMenu(null); }}
-                            className="w-full text-left px-3 py-1.5 hover:bg-[#FCE7ED] hover:text-[#881337] flex items-center gap-2.5 font-mono text-[11.5px] cursor-pointer"
-                          >
-                            <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span className="truncate">{p.slug}</span>
-                          </button>
-                        ))}
+                        <div className="max-h-64 overflow-y-auto">
+                          {projectsList.map((p) => (
+                            <button
+                              key={p.slug}
+                              type="button"
+                              onClick={() => { void loadProjectBySlug(p.slug); setOpenMenu(null); }}
+                              className="w-full text-left px-3 py-1.5 hover:bg-[#FCE7ED] hover:text-[#881337] flex items-center gap-2.5 font-mono text-[11.5px] cursor-pointer"
+                            >
+                              <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="truncate">{p.slug}</span>
+                            </button>
+                          ))}
+                        </div>
                       </>
                     )}
                   </div>
@@ -302,7 +311,12 @@ export function TopHeaderBar() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setBottomTab('problems'); setOpenMenu(null); }}
+                      onClick={() => {
+                        recomputeAnalysis();
+                        setBottomTab('problems');
+                        if (bottomPanelCollapsed) setBottomPanelCollapsed(false);
+                        setOpenMenu(null);
+                      }}
                       className="w-full text-left px-3 py-1.5 hover:bg-[#FCE7ED] hover:text-[#881337] flex items-center gap-2.5 cursor-pointer"
                     >
                       <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />

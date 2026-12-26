@@ -155,6 +155,9 @@ async function seedDatabaseAndFolders(): Promise<void> {
     } else {
       db.update(presets)
         .set({
+          name: preset.name,
+          category: preset.category,
+          architecture: preset.architecture,
           description: preset.description,
           graphJson: JSON.stringify(preset.graph),
           updatedAt: now,
@@ -334,7 +337,7 @@ const createProjectSchema = z.object({
   description: z.string().max(600).optional(),
   architecture: z.enum(['rp2350-arm-s', 'rp2350-riscv']).optional(),
   presetId: z.string().optional(),
-  sysClockMhz: z.number().int().min(12).max(200).optional(),
+  sysClockMhz: z.number().int().min(12).max(250).optional(),
   enableUsbStdio: z.boolean().optional(),
   enableUartStdio: z.boolean().optional(),
   nodes: z.array(z.any()).optional(),
@@ -345,7 +348,7 @@ const saveProjectSchema = z.object({
   name: z.string().min(1).max(80),
   description: z.string().max(600).default(''),
   architecture: z.enum(['rp2350-arm-s', 'rp2350-riscv']),
-  sysClockMhz: z.number().int().min(12).max(200),
+  sysClockMhz: z.number().int().min(12).max(250),
   enableUsbStdio: z.boolean().optional(),
   enableUartStdio: z.boolean().optional(),
   nodes: z.array(z.any()),
@@ -1114,6 +1117,10 @@ async function startServer(): Promise<void> {
     const dir = resolveProjectDir(slug);
     if (!dir) {
       res.status(400).json({ error: 'Invalid project slug' });
+      return;
+    }
+    if (activeBuilds.has(slug)) {
+      res.status(409).json({ ok: false, error: `Cannot flash "${slug}" while a build is still in progress.` });
       return;
     }
     const buildDir = path.join(dir, 'build');

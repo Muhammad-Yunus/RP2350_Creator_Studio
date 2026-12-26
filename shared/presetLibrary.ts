@@ -231,8 +231,7 @@ const uartSerialHello = mkPreset({
       subtitle: '115200 8N1',
       properties: { protocol: 'UART0 8N1', uartBaudRate: 115200 },
     }),
-    mkPin('pin_tx', 'Pin_UART_TX', 0, 'OUT', 496, 64, 'digital', 'blue', { driveStrength: '4mA' }),
-    mkNode('pin_rx', 'gpio_pin', 496, 96, {
+    mkNode('pin_rx', 'gpio_pin', 496, 64, {
       instanceName: 'Pin_UART_RX [GP1]',
       subtitle: 'GPIO1',
       headerTheme: 'blue',
@@ -240,6 +239,7 @@ const uartSerialHello = mkPreset({
       outputs: [{ id: 'out', label: '', side: 'left', signal: 'digital' }],
       properties: { pin: 'GP1', gpio: 1, direction: 'IN', pullMode: 'PULL_UP' },
     }),
+    mkPin('pin_tx', 'Pin_UART_TX', 0, 'OUT', 496, 96, 'digital', 'blue', { driveStrength: '4mA' }),
   ],
   edges: [
     mkEdge('e0', 'msg_1', 'msg_out', 'uart_1', 'data_in', 'digital'),
@@ -415,20 +415,20 @@ const ntcTempAlarmPwm = mkPreset({
   nodes: [
     mkNode('vref_1', 'vref', 16, 48, { instanceName: 'Vref_1V25', properties: { voltageRef: '1.25V' } }),
     mkPin('pin_ntc', 'Pin_NTC', 27, 'IN', 16, 144, 'analog', 'amber'),
-    mkNode('therm_1', 'thermistor', 240, 128, { instanceName: 'NTC_10K', properties: { resistanceOhms: '10kΩ NTC' } }),
-    mkNode('res_1', 'resistor', 384, 128, { instanceName: 'R_Pull', properties: { resistanceOhms: '10K' } }),
-    mkNode('comp_1', 'comparator', 528, 32, { instanceName: 'Comp_OT', properties: { hysteresis: '50mV' } }),
-    mkNode('isr_ot', 'isr_flag', 704, 64, { instanceName: 'ISR_OverTemp', properties: { interruptPriority: 0, edgeTrigger: 'RISE' } }),
-    mkNode('adc_1', 'adc_sar', 528, 176, {
+    mkNode('therm_1', 'thermistor', 256, 128, { instanceName: 'NTC_10K', properties: { resistanceOhms: '10kΩ NTC' } }),
+    mkNode('res_1', 'resistor', 416, 128, { instanceName: 'R_Pull', properties: { resistanceOhms: '10K' } }),
+    mkNode('comp_1', 'comparator', 592, 32, { instanceName: 'Comp_OT', properties: { hysteresis: '50mV' } }),
+    mkNode('isr_ot', 'isr_flag', 784, 64, { instanceName: 'ISR_OverTemp', properties: { interruptPriority: 0, edgeTrigger: 'RISE' } }),
+    mkNode('adc_1', 'adc_sar', 592, 176, {
       instanceName: 'ADC_Temp',
       properties: { adcChannel: 1, resolutionBits: 12, sampleRateKsps: 250 },
     }),
-    mkNode('pwm_fan', 'pwm_slice', 768, 208, {
+    mkNode('pwm_fan', 'pwm_slice', 848, 208, {
       instanceName: 'PWM_Fan',
       subtitle: '25 kHz Fan',
       properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, dutyCycle: 75, frequencyLabel: '25 kHz' },
     }),
-    mkPin('pin_fan', 'Pin_Fan', 15, 'OUT', 1008, 256, 'digital', 'green'),
+    mkPin('pin_fan', 'Pin_Fan', 15, 'OUT', 1088, 256, 'digital', 'green'),
   ],
   edges: [
     mkEdge('e1', 'vref_1', 'out', 'comp_1', 'vp', 'analog'),
@@ -681,14 +681,32 @@ const vgaResistorDac = mkPreset({
       instanceName: 'PIO_VGA_0',
       subtitle: '640x480@60Hz',
       properties: { pioBlock: 'PIO1', stateMachine: 'SM0', protocol: 'VGA 640x480@60Hz' },
+      pioProgram: {
+        programName: 'vga_hsync_rgb',
+        pioBlock: 'PIO1',
+        stateMachine: 'SM0',
+        clockDiv: 6.0,
+        fifoJoin: 'TX',
+        sideSetBits: 1,
+        wrapTarget: 0,
+        wrap: 5,
+        instructions: [
+          { id: 'v0', opcode: 'PULL', operand: 'noblock', sideSet: 1, delay: 0, comment: 'Fetch scanline pixel word' },
+          { id: 'v1', opcode: 'SET', operand: 'x, 7', sideSet: 1, delay: 0, comment: 'Active pixel burst' },
+          { id: 'v2', label: 'pixel', opcode: 'OUT', operand: 'pins, 1', sideSet: 1, delay: 1, comment: 'Shift RGB bit' },
+          { id: 'v3', opcode: 'JMP', operand: 'x-- pixel', sideSet: 1, delay: 0, comment: 'Next pixel' },
+          { id: 'v4', opcode: 'IRQ', operand: 'set 0', sideSet: 0, delay: 7, comment: 'HSYNC low + line IRQ' },
+          { id: 'v5', opcode: 'IRQ', operand: 'clear 0', sideSet: 1, delay: 3, comment: 'Back porch (HSYNC high)' },
+        ],
+      },
     }),
-    mkNode('dma_1', 'dma_channel', 528, 16, {
+    mkNode('dma_1', 'dma_channel', 544, 16, {
       instanceName: 'DMA_Scanline',
       properties: { dmaChannel: 0, transferSize: 'DMA_SIZE_32', protocol: 'Ping-Pong Ring Buffer' },
     }),
-    mkPin('pin_rgb', 'Pin_VGA_RGB', 10, 'OUT', 528, 160, 'digital', 'purple'),
-    mkPin('pin_sync', 'Pin_VGA_Sync', 11, 'OUT', 528, 192, 'clock', 'blue'),
-    mkNode('isr_line', 'isr_flag', 784, 64, {
+    mkPin('pin_rgb', 'Pin_VGA_RGB', 10, 'OUT', 800, 128, 'digital', 'purple'),
+    mkPin('pin_sync', 'Pin_VGA_Sync', 11, 'OUT', 544, 176, 'clock', 'blue'),
+    mkNode('isr_line', 'isr_flag', 800, 64, {
       instanceName: 'ISR_VBlank',
       properties: { interruptPriority: 1, edgeTrigger: 'RISE' },
     }),
@@ -718,6 +736,21 @@ const closedLoopServoPid = mkPreset({
     mkNode('quad_1', 'quad_decoder', 256, 16, {
       instanceName: 'QuadDec_Pos',
       properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX' },
+      pioProgram: {
+        programName: 'quaddec_pos',
+        pioBlock: 'PIO0',
+        stateMachine: 'SM1',
+        clockDiv: 1.0,
+        fifoJoin: 'RX',
+        sideSetBits: 0,
+        wrapTarget: 0,
+        wrap: 2,
+        instructions: [
+          { id: 'q1', opcode: 'IN', operand: 'pins, 2', delay: 0, comment: 'Sample A/B pins' },
+          { id: 'q2', opcode: 'PUSH', operand: 'iffull noblock', delay: 0, comment: 'Emit count word' },
+          { id: 'q3', opcode: 'NOP', operand: '', delay: 1, comment: 'Settle' },
+        ],
+      },
     }),
     mkPin('pin_cur', 'Pin_Current', 26, 'IN', 16, 208, 'analog', 'amber'),
     mkNode('vref_1', 'vref', 64, 240, { instanceName: 'Vref_2V048', properties: { voltageRef: '2.048V' } }),
@@ -803,21 +836,21 @@ const multiChannelAdcDmaScope = mkPreset({
       outputs: [{ id: 'c0', label: 'sel_ch', side: 'right', signal: 'digital' }],
     }),
     mkNode('amux_1', 'amux', 256, 32, { instanceName: 'AMux_Scope' }),
-    mkNode('op_1', 'opamp', 400, 64, { instanceName: 'Opamp_Buf', properties: { gain: '2x' } }),
-    mkNode('vref_1', 'vref', 384, 192, { instanceName: 'Vref_2V5', properties: { voltageRef: '2.50V' } }),
-    mkNode('adc_1', 'adc_sar', 560, 128, {
+    mkNode('op_1', 'opamp', 416, 64, { instanceName: 'Opamp_Buf', properties: { gain: '2x' } }),
+    mkNode('vref_1', 'vref', 400, 192, { instanceName: 'Vref_2V5', properties: { voltageRef: '2.50V' } }),
+    mkNode('adc_1', 'adc_sar', 608, 128, {
       instanceName: 'ADC_Scope',
       properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
     }),
-    mkNode('dma_0', 'dma_channel', 816, 128, {
+    mkNode('dma_0', 'dma_channel', 864, 128, {
       instanceName: 'DMA_Ping',
       properties: { dmaChannel: 0, transferSize: 'DMA_SIZE_16', protocol: 'Ping-Pong Ring Buffer' },
     }),
-    mkNode('usb_1', 'tinyusb_cdc', 1056, 160, {
+    mkNode('usb_1', 'tinyusb_cdc', 1104, 160, {
       instanceName: 'USB_Scope',
       properties: { protocol: 'CDC ACM 115200' },
     }),
-    mkNode('isr_dma', 'isr_flag', 1056, 288, {
+    mkNode('isr_dma', 'isr_flag', 1104, 288, {
       instanceName: 'ISR_Buf_Ready',
       properties: { interruptPriority: 1, edgeTrigger: 'RISE' },
     }),
@@ -850,7 +883,7 @@ const riscvHazard3PioStudio = mkPreset({
       subtitle: 'Dual RISC-V',
       properties: { coreMode: 'Dual Hazard3 RISC-V (150 MHz)' },
     }),
-    mkNode('hstx_0', 'hstx_dvi', 288, 16, {
+    mkNode('hstx_0', 'hstx_dvi', 304, 16, {
       instanceName: 'HSTX_DVI_RV',
       inputs: [
         { id: 'hsync', label: 'hsync', side: 'left', signal: 'clock' },
@@ -858,11 +891,11 @@ const riscvHazard3PioStudio = mkPreset({
       ],
       properties: { pins: [12, 13, 14, 15], protocol: 'DVI 640x480@60Hz' },
     }),
-    mkPin('pin_d0', 'Pin_DVI_D0', 12, 'OUT', 544, 64, 'hstx', 'purple'),
-    mkPin('pin_d1', 'Pin_DVI_D1', 13, 'OUT', 544, 96, 'hstx', 'purple'),
-    mkPin('pin_d2', 'Pin_DVI_CLK', 14, 'OUT', 544, 128, 'hstx', 'purple'),
-    mkPin('pin_d3', 'Pin_DVI_D2', 15, 'OUT', 544, 160, 'hstx', 'purple'),
-    mkNode('pio_led', 'ws2812_driver', 288, 224, {
+    mkPin('pin_d2', 'Pin_DVI_CLK', 14, 'OUT', 560, 64, 'hstx', 'purple'),
+    mkPin('pin_d0', 'Pin_DVI_D0', 12, 'OUT', 560, 96, 'hstx', 'purple'),
+    mkPin('pin_d1', 'Pin_DVI_D1', 13, 'OUT', 560, 128, 'hstx', 'purple'),
+    mkPin('pin_d3', 'Pin_DVI_D2', 15, 'OUT', 560, 160, 'hstx', 'purple'),
+    mkNode('pio_led', 'ws2812_driver', 304, 224, {
       instanceName: 'PIO_LED_RV',
       properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX' },
       pioProgram: {
@@ -882,7 +915,7 @@ const riscvHazard3PioStudio = mkPreset({
         ],
       },
     }),
-    mkPin('pin_led', 'Pin_WS2812', 16, 'OUT', 544, 272, 'digital', 'green'),
+    mkPin('pin_led', 'Pin_WS2812', 16, 'OUT', 560, 272, 'digital', 'green'),
   ],
   edges: [
     mkEdge('e1', 'clk_1', 'clk_out', 'hstx_0', 'hsync', 'clock'),
@@ -896,8 +929,204 @@ const riscvHazard3PioStudio = mkPreset({
   ],
 });
 
+// --- New Peripheral & PIO Presets (Simple / Intermediate / Advance) ---
+
+const servoSweep50hz = mkPreset({
+  id: 'servo_sweep_50hz',
+  name: 'servo_sweep_50hz',
+  difficulty: 'simple',
+  category: 'Motion & Actuators',
+  description: 'Hardware 50 Hz RP2350 PWM driver for standard RC servos (1.0–2.0 ms pulse width) wired to GP15 with duty control register.',
+  nodes: [
+    mkNode('ctrl_1', 'control_reg', 16, 16, {
+      instanceName: 'Servo_Angle',
+      subtitle: 'Pulse Width',
+      outputs: [{ id: 'c0', label: 'angle_cmd', side: 'right', signal: 'digital' }],
+      properties: { bitWidth: 8, initialValue: 128, dutyCycle: 7.5 },
+    }),
+    mkNode('servo_1', 'rc_servo_50hz', 272, 16, {
+      instanceName: 'Servo_GP15',
+      subtitle: '50 Hz · 1.5 ms',
+      properties: { pwmWrap: 20000, dutyCycle: 7.5, frequencyLabel: '50 Hz', protocol: 'RC Servo 50Hz' },
+    }),
+    mkPin('pin_servo', 'Pin_Servo', 15, 'OUT', 528, 64, 'digital', 'green', { driveStrength: '8mA' }),
+  ],
+  edges: [
+    mkEdge('e1', 'ctrl_1', 'c0', 'servo_1', 'duty', 'digital'),
+    mkEdge('e2', 'servo_1', 'out', 'pin_servo', 'in', 'digital'),
+  ],
+});
+
+const ssd1306OledI2cDisplay = mkPreset({
+  id: 'ssd1306_oled_i2c_display',
+  name: 'ssd1306_oled_i2c_display',
+  difficulty: 'simple',
+  category: 'Sensors & Displays',
+  description: '128×64 SSD1306 monochrome OLED display driven over hardware I2C0 (GP4 SDA / GP5 SCL, addr 0x3C) with real Pico SDK init sequence.',
+  nodes: [
+    mkNode('msg_1', 'text_message', 16, 16, {
+      instanceName: 'OLED_Text',
+      subtitle: '"Pico 2 OLED" · 1 s',
+      properties: { messageText: 'Pico 2 OLED', sendIntervalMs: 1000 },
+    }),
+    mkNode('i2c_0', 'hw_i2c', 272, 16, {
+      instanceName: 'I2C0_OLED',
+      subtitle: '400 kHz Fast',
+      outputs: [
+        { id: 'sda', label: 'sda_pin', side: 'right', signal: 'digital' },
+        { id: 'scl', label: 'scl_pin', side: 'right', signal: 'digital' },
+        { id: 'data_out', label: 'i2c_bus', side: 'right', signal: 'digital' },
+      ],
+      properties: { protocol: 'I2C0 400 kHz', i2cFreqHz: 400_000 },
+    }),
+    mkPin('pin_sda', 'Pin_SDA', 4, 'OUT', 544, 16, 'digital', 'blue', { pullMode: 'PULL_UP' }),
+    mkPin('pin_scl', 'Pin_SCL', 5, 'OUT', 544, 64, 'digital', 'blue', { pullMode: 'PULL_UP' }),
+    mkNode('oled_1', 'ssd1306_oled', 544, 128, {
+      instanceName: 'OLED_SSD1306',
+      subtitle: 'I2C 0x3C · 128×64',
+    }),
+  ],
+  edges: [
+    mkEdge('e1', 'msg_1', 'msg_out', 'i2c_0', 'data_in', 'digital'),
+    mkEdge('e2', 'i2c_0', 'sda', 'pin_sda', 'in', 'digital'),
+    mkEdge('e3', 'i2c_0', 'scl', 'pin_scl', 'in', 'digital'),
+    mkEdge('e4', 'i2c_0', 'data_out', 'oled_1', 'i2c_in', 'digital'),
+  ],
+});
+
+const hcSr04UltrasonicRange = mkPreset({
+  id: 'hc_sr04_ultrasonic_range',
+  name: 'hc_sr04_ultrasonic_range',
+  difficulty: 'intermediate',
+  category: 'Sensors & Displays',
+  description: 'PIO2/SM3 HC-SR04 ultrasonic rangefinder timing 10 µs TRIG (GP16) and ECHO pulse width (GP17) at 1 µs resolution with USB CDC output.',
+  nodes: [
+    mkNode('clk_1', 'clock_pll_sys', 16, 16, { instanceName: 'Clock_150MHz' }),
+    mkPin('pin_echo', 'Pin_ECHO', 17, 'IN', 16, 144, 'digital', 'amber', { pullMode: 'PULL_DOWN' }),
+    mkNode('sr04_1', 'hc_sr04', 288, 64, {
+      instanceName: 'HC_SR04_1',
+      subtitle: 'PIO Echo Timer',
+    }),
+    mkPin('pin_trig', 'Pin_TRIG', 16, 'OUT', 560, 48, 'digital', 'green'),
+    mkNode('usb_1', 'tinyusb_cdc', 560, 112, { instanceName: 'USB_Range' }),
+  ],
+  edges: [
+    mkEdge('e1', 'pin_echo', 'out', 'sr04_1', 'echo', 'digital'),
+    mkEdge('e2', 'sr04_1', 'trig', 'pin_trig', 'in', 'digital'),
+    mkEdge('e3', 'sr04_1', 'dist', 'usb_1', 'tx', 'digital'),
+  ],
+});
+
+const mpu6050Bme280SensorHub = mkPreset({
+  id: 'mpu6050_bme280_sensor_hub',
+  name: 'mpu6050_bme280_sensor_hub',
+  difficulty: 'intermediate',
+  category: 'Sensors & Displays',
+  description: 'Shared hardware I2C0 bus (GP4/GP5) driving MPU-6050 6-axis IMU (0x68 + DRDY IRQ), BME280 env sensor (0x76), and SSD1306 OLED (0x3C).',
+  nodes: [
+    mkNode('i2c_0', 'hw_i2c', 16, 112, {
+      instanceName: 'I2C0_Hub',
+      subtitle: '400 kHz Shared Bus',
+      outputs: [
+        { id: 'sda', label: 'sda_pin', side: 'right', signal: 'digital' },
+        { id: 'scl', label: 'scl_pin', side: 'right', signal: 'digital' },
+        { id: 'data_out', label: 'i2c_bus', side: 'right', signal: 'digital' },
+      ],
+      properties: { protocol: 'I2C0 400 kHz', i2cFreqHz: 400_000 },
+    }),
+    mkPin('pin_sda', 'Pin_SDA', 4, 'OUT', 304, 16, 'digital', 'blue', { pullMode: 'PULL_UP' }),
+    mkPin('pin_scl', 'Pin_SCL', 5, 'OUT', 304, 64, 'digital', 'blue', { pullMode: 'PULL_UP' }),
+    mkNode('imu_1', 'mpu6050_imu', 304, 128, { instanceName: 'IMU_MPU6050' }),
+    mkNode('bme_1', 'bme280_env', 304, 272, { instanceName: 'ENV_BME280' }),
+    mkNode('oled_1', 'ssd1306_oled', 304, 416, { instanceName: 'OLED_SSD1306' }),
+    mkNode('isr_imu', 'isr_flag', 608, 192, { instanceName: 'ISR_IMU_DRDY', properties: { interruptPriority: 1, edgeTrigger: 'RISE' } }),
+  ],
+  edges: [
+    mkEdge('e1', 'i2c_0', 'sda', 'pin_sda', 'in', 'digital'),
+    mkEdge('e2', 'i2c_0', 'scl', 'pin_scl', 'in', 'digital'),
+    mkEdge('e3', 'i2c_0', 'data_out', 'imu_1', 'i2c_in', 'digital'),
+    mkEdge('e4', 'i2c_0', 'data_out', 'bme_1', 'i2c_in', 'digital'),
+    mkEdge('e5', 'i2c_0', 'data_out', 'oled_1', 'i2c_in', 'digital'),
+    mkEdge('e6', 'imu_1', 'irq', 'isr_imu', 'irq', 'irq'),
+  ],
+});
+
+const pioUartManchesterLink = mkPreset({
+  id: 'pio_uart_manchester_link',
+  name: 'pio_uart_manchester_link',
+  difficulty: 'intermediate',
+  category: 'Protocol Emulation',
+  description: 'Dual PIO2 protocol transmitters running Soft-UART 115200 8N1 (SM1, GP8) and self-clocking Manchester TX (SM2, GP9) simultaneously.',
+  nodes: [
+    mkNode('clk_1', 'clock_pll_sys', 16, 16, { instanceName: 'Clock_150MHz' }),
+    mkNode('ctrl_1', 'control_reg', 16, 144, {
+      instanceName: 'TX_Feed',
+      subtitle: 'Dual Stream',
+      outputs: [
+        { id: 'c0', label: 'uart_tx', side: 'right', signal: 'digital' },
+        { id: 'c1', label: 'manch_tx', side: 'right', signal: 'digital' },
+      ],
+    }),
+    mkNode('puart_1', 'pio_uart_tx', 304, 32, { instanceName: 'PIO_UART_TX' }),
+    mkNode('manch_1', 'pio_manchester_tx', 304, 192, { instanceName: 'PIO_Manch_TX' }),
+    mkPin('pin_tx', 'Pin_SoftTX', 8, 'OUT', 576, 80, 'digital', 'green'),
+    mkPin('pin_manch', 'Pin_Manch', 9, 'OUT', 576, 240, 'digital', 'green'),
+  ],
+  edges: [
+    mkEdge('e1', 'ctrl_1', 'c0', 'puart_1', 'tx', 'digital'),
+    mkEdge('e2', 'ctrl_1', 'c1', 'manch_1', 'tx', 'digital'),
+    mkEdge('e3', 'puart_1', 'out', 'pin_tx', 'in', 'digital'),
+    mkEdge('e4', 'manch_1', 'out', 'pin_manch', 'in', 'digital'),
+  ],
+});
+
+const stepperHub75RobotPanel = mkPreset({
+  id: 'stepper_hub75_robot_panel',
+  name: 'stepper_hub75_robot_panel',
+  difficulty: 'advance',
+  category: 'Motion & Actuators',
+  description: 'Multi-PIO robotics controller uniting HUB75 RGB matrix (PIO1/SM1), STEP/DIR stepper (PIO0/SM2 + IRQ), 50 Hz servo, HC-SR04 sonar (PIO2/SM3), and DMA.',
+  nodes: [
+    mkNode('clk_1', 'clock_pll_sys', 16, 16, { instanceName: 'Clock_150MHz' }),
+    mkNode('ctrl_1', 'control_reg', 16, 160, {
+      instanceName: 'Motion_Cmd',
+      subtitle: '3-Channel Cmd',
+      outputs: [
+        { id: 'c0', label: 'rgb_word', side: 'right', signal: 'digital' },
+        { id: 'c1', label: 'step_cmd', side: 'right', signal: 'digital' },
+        { id: 'c2', label: 'servo_ang', side: 'right', signal: 'digital' },
+      ],
+      properties: { bitWidth: 3, dutyCycle: 7.5 },
+    }),
+    mkPin('pin_echo', 'Pin_ECHO', 17, 'IN', 16, 464, 'digital', 'amber', { pullMode: 'PULL_DOWN' }),
+    mkNode('hub_1', 'pio_hub75', 304, 16, { instanceName: 'HUB75_Panel' }),
+    mkNode('step_1', 'pio_stepper', 304, 160, { instanceName: 'Stepper_X' }),
+    mkNode('servo_1', 'rc_servo_50hz', 304, 304, { instanceName: 'Gripper_Servo' }),
+    mkNode('sr04_1', 'hc_sr04', 304, 432, { instanceName: 'Sonar_Front' }),
+    mkPin('pin_hub', 'Pin_HUB75', 18, 'OUT', 592, 64, 'digital', 'purple'),
+    mkPin('pin_step', 'Pin_STEP', 2, 'OUT', 592, 192, 'digital', 'green'),
+    mkNode('isr_move', 'isr_flag', 592, 240, { instanceName: 'ISR_StepDone', properties: { interruptPriority: 1, edgeTrigger: 'RISE' } }),
+    mkPin('pin_servo', 'Pin_Servo', 15, 'OUT', 592, 352, 'digital', 'green'),
+    mkPin('pin_trig', 'Pin_TRIG', 16, 'OUT', 592, 464, 'digital', 'green'),
+    mkNode('dma_1', 'dma_channel', 592, 528, { instanceName: 'DMA_Sonar' }),
+  ],
+  edges: [
+    mkEdge('e1', 'clk_1', 'clk_out', 'hub_1', 'clk', 'clock'),
+    mkEdge('e2', 'ctrl_1', 'c0', 'hub_1', 'drq', 'digital'),
+    mkEdge('e3', 'ctrl_1', 'c1', 'step_1', 'cmd', 'digital'),
+    mkEdge('e4', 'ctrl_1', 'c2', 'servo_1', 'duty', 'digital'),
+    mkEdge('e5', 'pin_echo', 'out', 'sr04_1', 'echo', 'digital'),
+    mkEdge('e6', 'hub_1', 'panel', 'pin_hub', 'in', 'digital'),
+    mkEdge('e7', 'step_1', 'step', 'pin_step', 'in', 'digital'),
+    mkEdge('e8', 'step_1', 'done', 'isr_move', 'irq', 'irq'),
+    mkEdge('e9', 'servo_1', 'out', 'pin_servo', 'in', 'digital'),
+    mkEdge('e10', 'sr04_1', 'trig', 'pin_trig', 'in', 'digital'),
+    mkEdge('e11', 'sr04_1', 'dist', 'dma_1', 'drq', 'digital'),
+  ],
+});
+
 export const EXTENDED_PRESETS: PresetRecord[] = [
-  // Simple (7)
+  // Simple (9)
   blinkOnboardLed,
   buttonLedToggle,
   pwmLedDimmer,
@@ -905,7 +1134,9 @@ export const EXTENDED_PRESETS: PresetRecord[] = [
   adcPotMonitor,
   usbCdcTelemetry,
   gpioLogicAndGate,
-  // Intermediate (7)
+  servoSweep50hz,
+  ssd1306OledI2cDisplay,
+  // Intermediate (10)
   ws2812NeopixelStrip,
   quaddecRotaryCounter,
   ntcTempAlarmPwm,
@@ -913,11 +1144,16 @@ export const EXTENDED_PRESETS: PresetRecord[] = [
   st7789SpiDisplay,
   watchdogSafeHeartbeat,
   lutDebounceKeypad,
-  // Advance (6)
+  hcSr04UltrasonicRange,
+  mpu6050Bme280SensorHub,
+  pioUartManchesterLink,
+  // Advance (7)
   dualPioRgbMatrix,
   vgaResistorDac,
   closedLoopServoPid,
   trngSha256UsbVault,
   multiChannelAdcDmaScope,
   riscvHazard3PioStudio,
+  stepperHub75RobotPanel,
 ];
+

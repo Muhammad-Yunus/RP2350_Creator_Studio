@@ -1,10 +1,11 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import {
   ReactFlow,
   Background,
   BackgroundVariant,
   MiniMap,
   ReactFlowProvider,
+  ViewportPortal,
   useReactFlow,
   type NodeTypes,
   type EdgeTypes,
@@ -21,9 +22,15 @@ import {
   Save,
 } from 'lucide-react';
 import { PsocNode } from './nodes/PsocNode.tsx';
-import { OrthogonalEdge } from './nodes/OrthogonalEdge.tsx';
+import { OrthogonalEdge, SchematicRouteContext } from './nodes/OrthogonalEdge.tsx';
 import { useStudioStore } from '../store/useStudioStore.ts';
-import { HEADER_THEMES, type SchematicNode } from '../../shared/types.ts';
+import { HEADER_THEMES, SIGNAL_COLORS, type SchematicNode } from '../../shared/types.ts';
+import {
+  buildRoutableEdges,
+  estimateNodeSize,
+  routeAllSchematicEdges,
+  type Rect,
+} from '../utils/orthogonalRouter.ts';
 
 const nodeTypes: NodeTypes = {
   psocNode: PsocNode as unknown as NodeTypes[string],
@@ -58,6 +65,15 @@ function SchematicCanvasInner() {
   } = useStudioStore();
 
   const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
+
+  const routedResult = useMemo(() => {
+    const rects: Rect[] = nodes.map((n) => {
+      const sz = estimateNodeSize(n);
+      return { id: n.id, x: n.position.x, y: n.position.y, w: sz.w, h: sz.h };
+    });
+    const routable = buildRoutableEdges(nodes, edges);
+    return routeAllSchematicEdges({ nodes: rects, edges: routable });
+  }, [nodes, edges]);
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
@@ -143,57 +159,79 @@ function SchematicCanvasInner() {
       </div>
 
       {/* React Flow Schematic Canvas */}
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onNodeClick={(_e, node) => selectNode(node.id)}
-        onNodeDoubleClick={(_e, node) => {
-          selectNode(node.id);
-          if (!node.data.pioProgram) {
-            setRightTab('properties');
-          }
-        }}
-        onPaneClick={() => selectNode(null)}
-        onDrop={onDrop}
-        onDragOver={onDragOver}
-        snapToGrid
-        snapGrid={[16, 16]}
-        fitView
-        fitViewOptions={{ padding: 0.2 }}
-        deleteKeyCode={['Backspace', 'Delete']}
-        defaultEdgeOptions={{ type: 'orthogonal' }}
-      >
-        <Background
-          id="minor-grid"
-          variant={BackgroundVariant.Lines}
-          gap={16}
-          lineWidth={1}
-          color="#E2E8F0"
-          bgColor="#F8FAFC"
-        />
-        <Background
-          id="major-grid"
-          variant={BackgroundVariant.Lines}
-          gap={80}
-          lineWidth={1}
-          color="#CBD5E1"
-          bgColor="transparent"
-        />
-        <MiniMap
-          position="bottom-left"
-          style={{ left: 54, bottom: 12, width: 112, height: 74 }}
-          nodeColor={(n) => {
-            const node = n as SchematicNode;
-            return HEADER_THEMES[node.data?.headerTheme || 'green']?.border || '#10B981';
+      <SchematicRouteContext.Provider value={routedResult}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={(_e, node) => selectNode(node.id)}
+          onNodeDoubleClick={(_e, node) => {
+            selectNode(node.id);
+            if (!node.data.pioProgram) {
+              setRightTab('properties');
+            }
           }}
-          maskColor="rgba(241, 245, 249, 0.72)"
-        />
-      </ReactFlow>
+          onPaneClick={() => selectNode(null)}
+          onDrop={onDrop}
+          onDragOver={onDragOver}
+          snapToGrid
+          snapGrid={[16, 16]}
+          fitView
+          fitViewOptions={{ padding: 0.2 }}
+          deleteKeyCode={['Backspace', 'Delete']}
+          defaultEdgeOptions={{ type: 'orthogonal' }}
+        >
+          <Background
+            id="minor-grid"
+            variant={BackgroundVariant.Lines}
+            gap={16}
+            lineWidth={1}
+            color="#E2E8F0"
+            bgColor="#F8FAFC"
+          />
+          <Background
+            id="major-grid"
+            variant={BackgroundVariant.Lines}
+            gap={80}
+            lineWidth={1}
+            color="#CBD5E1"
+            bgColor="transparent"
+          />
+          {routedResult.junctions.length > 0 && (
+            <ViewportPortal>
+              <svg
+                className="pointer-events-none overflow-visible"
+                style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, zIndex: 5 }}
+              >
+                {routedResult.junctions.map((j) => (
+                  <circle
+                    key={`${j.netKey}_${j.x}_${j.y}`}
+                    cx={j.x}
+                    cy={j.y}
+                    r={3.2}
+                    fill={SIGNAL_COLORS[j.signal as keyof typeof SIGNAL_COLORS] || '#10B981'}
+                    stroke="#FFFFFF"
+                    strokeWidth={0.9}
+                  />
+                ))}
+              </svg>
+            </ViewportPortal>
+          )}
+          <MiniMap
+            position="bottom-left"
+            style={{ left: 54, bottom: 12, width: 112, height: 74 }}
+            nodeColor={(n) => {
+              const node = n as SchematicNode;
+              return HEADER_THEMES[node.data?.headerTheme || 'green']?.border || '#10B981';
+            }}
+            maskColor="rgba(241, 245, 249, 0.72)"
+          />
+        </ReactFlow>
+      </SchematicRouteContext.Provider>
 
       {/* Floating Bottom-Left Zoom Controls */}
       <div className="absolute left-3 bottom-3 z-20 flex flex-col bg-white border border-slate-200 rounded-[6px] shadow-sm overflow-hidden">

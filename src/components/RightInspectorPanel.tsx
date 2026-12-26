@@ -139,9 +139,13 @@ function ComponentPropertiesForm({
   const isAdc = cat === 'adc_sar' || selectedNode.data.symbolKind === 'adc';
   const isPwm = cat === 'pwm_slice' || selectedNode.data.symbolKind === 'pwm';
   const isDma = cat === 'dma_channel' || selectedNode.data.symbolKind === 'dma';
-  const isUartBlock = cat === 'hw_uart' || cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart';
-  const isSpiBlock = cat === 'hw_spi' || selectedNode.data.symbolKind === 'spi';
-  const isI2cBlock = cat === 'hw_i2c' || selectedNode.data.symbolKind === 'i2c';
+  const hasPioProgram = Boolean(selectedNode.data.pioProgram);
+  const isUartBlock = !hasPioProgram && (cat === 'hw_uart' || cat === 'hw_uart_spi_i2c' || selectedNode.data.symbolKind === 'uart');
+  const isSpiBlock = !hasPioProgram && (cat === 'hw_spi' || selectedNode.data.symbolKind === 'spi');
+  const isI2cBlock =
+    !hasPioProgram &&
+    !['ssd1306_oled', 'mpu6050_imu', 'bme280_env'].includes(cat) &&
+    (cat === 'hw_i2c' || selectedNode.data.symbolKind === 'i2c');
   const isMessageBlock = cat === 'text_message' || selectedNode.data.symbolKind === 'message';
   const isSerialBlock = isUartBlock || isSpiBlock || isI2cBlock;
   const isReg = cat === 'control_reg' || cat === 'status_reg';
@@ -1469,7 +1473,34 @@ export function RightInspectorPanel() {
         serialSession.readLoopPromise = loop;
       }
     } catch (err) {
+      serialSession.closing = true;
+      try {
+        if (serialSession.writer) {
+          serialSession.writer.releaseLock();
+        }
+      } catch {
+        // ignore writer release errors during cleanup
+      }
+      serialSession.writer = null;
+      try {
+        if (serialSession.reader) {
+          await serialSession.reader.cancel();
+        }
+      } catch {
+        // ignore reader cancel errors during cleanup
+      }
+      serialSession.reader = null;
+      if (serialSession.port) {
+        try {
+          await serialSession.port.close?.();
+        } catch {
+          // ignore close errors during cleanup
+        }
+      }
+      serialSession.port = null;
+      serialSession.readLoopPromise = null;
       serialSession.closing = false;
+      setSerialStatus(false, null);
       addSystemLog('warn', err instanceof Error ? err.message : 'Serial port selection canceled.', 'serial');
     }
   };

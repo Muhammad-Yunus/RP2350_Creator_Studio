@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Code,
+  Cog,
   Cpu,
   Flag,
   Grid2x2,
@@ -13,6 +14,7 @@ import {
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
+  Radar,
   Radio,
   RotateCcw,
   Search,
@@ -51,6 +53,8 @@ function CatalogIcon({ iconKey }: { iconKey: string }) {
     case 'bolt': return <Zap className="w-3.5 h-3.5 text-[#D97706] shrink-0" />;
     case 'pin': return <MapPin className="w-3.5 h-3.5 text-[#10B981] shrink-0" />;
     case 'flag': return <Flag className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />;
+    case 'cog': return <Cog className="w-3.5 h-3.5 text-[#059669] shrink-0" />;
+    case 'radar': return <Radar className="w-3.5 h-3.5 text-[#D97706] shrink-0" />;
     default: return <SlidersHorizontal className={cls} />;
   }
 }

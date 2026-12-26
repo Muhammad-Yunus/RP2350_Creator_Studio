@@ -12,6 +12,18 @@ function sanitizeIdent(value: string): string {
   return cleaned || 'block';
 }
 
+function escapeCString(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+}
+
+function sanitizeComment(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').replace(/\*\//g, '* /').trim();
+}
+
 export function formatPioInstruction(inst: PioInstruction, sideSetBits: number): string {
   const lines: string[] = [];
   if (inst.label && inst.label.trim()) {
@@ -41,7 +53,27 @@ export function compilePioProgramText(config: PioProgramConfig): string {
   }
   const prog = sanitizeIdent(config.programName || 'custom_pio').toLowerCase();
   const isInputProgram = config.fifoJoin === 'RX' || prog.includes('quad') || prog.includes('enc');
-  const pinCount = Math.max(1, config.sideSetBits > 0 ? config.sideSetBits : isInputProgram ? 2 : 1);
+  const usesSetPins = config.instructions.some(
+    (inst) => inst.opcode.toUpperCase() === 'SET' && /^\s*pins\b/i.test(inst.operand),
+  );
+  const usesJmpPin = config.instructions.some(
+    (inst) => inst.opcode.toUpperCase() === 'JMP' && /^\s*pin\b/i.test(inst.operand),
+  );
+  const outPinWidth = config.instructions.reduce((maxW, inst) => {
+    if (inst.opcode.toUpperCase() !== 'OUT') return maxW;
+    const m = inst.operand.match(/^\s*pins\s*,\s*(\d+)/i);
+    if (!m) return maxW;
+    const n = parseInt(m[1], 10);
+    return Number.isFinite(n) && n > maxW ? Math.min(32, n) : maxW;
+  }, 1);
+  const hasOutPins = config.instructions.some(
+    (inst) => inst.opcode.toUpperCase() === 'OUT' && /^\s*pins\b/i.test(inst.operand),
+  );
+  const pinCount = Math.max(
+    1,
+    config.sideSetBits > 0 ? config.sideSetBits + (outPinWidth > 1 ? outPinWidth : 0) : outPinWidth,
+    isInputProgram ? 2 : 1,
+  );
   const lines: string[] = [];
   lines.push(`; RP2350 Creator Studio — Pico SDK 2.x PIO Program`);
   lines.push(`; Block: ${config.pioBlock} / ${config.stateMachine} | Side-set: ${config.sideSetBits}b | Max delay: ${maxDelayForSideSet(config.sideSetBits)}`);
@@ -77,13 +109,31 @@ export function compilePioProgramText(config: PioProgramConfig): string {
   lines.push(`    pio_sm_set_consecutive_pindirs(pio, sm, pin_base, ${pinCount}u, ${isInputProgram ? 'false' : 'true'});`);
   if (isInputProgram) {
     lines.push(`    sm_config_set_in_pins(&c, pin_base);`);
+    if (config.sideSetBits > 0) {
+      lines.push(`    sm_config_set_sideset_pins(&c, pin_base);`);
+    }
+    if (usesSetPins) {
+      lines.push(`    sm_config_set_set_pins(&c, pin_base, 1);`);
+    }
+    if (usesJmpPin) {
+      lines.push(`    sm_config_set_jmp_pin(&c, pin_base);`);
+    }
   } else if (config.sideSetBits > 0) {
     lines.push(`    sm_config_set_sideset_pins(&c, pin_base);`);
-    lines.push(`    sm_config_set_out_pins(&c, pin_base, 1);`);
+    lines.push(`    sm_config_set_out_pins(&c, pin_base, ${outPinWidth});`);
+    if (usesSetPins || !hasOutPins) {
+      lines.push(`    sm_config_set_set_pins(&c, pin_base, 1);`);
+    }
+    if (usesJmpPin) {
+      lines.push(`    sm_config_set_jmp_pin(&c, pin_base);`);
+    }
     lines.push(`    sm_config_set_out_shift(&c, false, true, 24);`);
   } else {
-    lines.push(`    sm_config_set_out_pins(&c, pin_base, 1);`);
+    lines.push(`    sm_config_set_out_pins(&c, pin_base, ${outPinWidth});`);
     lines.push(`    sm_config_set_set_pins(&c, pin_base, 1);`);
+    if (usesJmpPin) {
+      lines.push(`    sm_config_set_jmp_pin(&c, pin_base);`);
+    }
   }
   if (config.fifoJoin === 'TX') {
     lines.push(`    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);`);
@@ -122,9 +172,22 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const dmaNodes = graph.nodes.filter((n) => n.data.symbolKind === 'dma' || n.data.catalogId.includes('dma'));
   const hstxNodes = graph.nodes.filter((n) => n.data.symbolKind === 'hstx' || n.data.catalogId.includes('hstx'));
   const usbNodes = graph.nodes.filter((n) => n.data.symbolKind === 'usb' || n.data.catalogId.includes('usb'));
-  const uartNodes = graph.nodes.filter((n) => n.data.symbolKind === 'uart' || n.data.catalogId === 'hw_uart' || n.data.catalogId === 'hw_uart_spi_i2c');
-  const spiNodes = graph.nodes.filter((n) => n.data.symbolKind === 'spi' || n.data.catalogId === 'hw_spi');
-  const i2cNodes = graph.nodes.filter((n) => n.data.symbolKind === 'i2c' || n.data.catalogId === 'hw_i2c');
+  const I2C_DEVICE_CATALOGS = new Set(['ssd1306_oled', 'mpu6050_imu', 'bme280_env']);
+  const uartNodes = graph.nodes.filter(
+    (n) =>
+      !n.data.pioProgram &&
+      (n.data.symbolKind === 'uart' || n.data.catalogId === 'hw_uart' || n.data.catalogId === 'hw_uart_spi_i2c'),
+  );
+  const spiNodes = graph.nodes.filter((n) => !n.data.pioProgram && (n.data.symbolKind === 'spi' || n.data.catalogId === 'hw_spi'));
+  const i2cNodes = graph.nodes.filter(
+    (n) =>
+      !n.data.pioProgram &&
+      (n.data.catalogId === 'hw_i2c' || (n.data.symbolKind === 'i2c' && !I2C_DEVICE_CATALOGS.has(n.data.catalogId))),
+  );
+  const ssd1306Nodes = graph.nodes.filter((n) => n.data.catalogId === 'ssd1306_oled');
+  const mpu6050Nodes = graph.nodes.filter((n) => n.data.catalogId === 'mpu6050_imu');
+  const bme280Nodes = graph.nodes.filter((n) => n.data.catalogId === 'bme280_env');
+  const hasI2cDevices = ssd1306Nodes.length > 0 || mpu6050Nodes.length > 0 || bme280Nodes.length > 0;
   const wdtNodes = graph.nodes.filter((n) => n.data.catalogId.includes('watchdog'));
   const isrNodes = graph.nodes.filter((n) => n.data.shape === 'isr');
 
@@ -169,13 +232,13 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   if (isrNodes.length > 0) linkLibs.push('hardware_irq');
   if (uartNodes.length > 0) linkLibs.push('hardware_uart');
   if (spiNodes.length > 0) linkLibs.push('hardware_spi');
-  if (i2cNodes.length > 0) linkLibs.push('hardware_i2c');
+  if (i2cNodes.length > 0 || hasI2cDevices) linkLibs.push('hardware_i2c');
   if (wdtNodes.length > 0) linkLibs.push('hardware_watchdog');
   if (hstxNodes.length > 0) linkLibs.push('hardware_structs');
 
   const cmakeLines = [
     `# Generated by RP2350 Creator Studio`,
-    `# Project: ${graph.name}`,
+    `# Project: ${sanitizeComment(graph.name)}`,
     `cmake_minimum_required(VERSION 3.20)`,
     ``,
     `set(CMAKE_C_STANDARD 11)`,
@@ -226,7 +289,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const headerLines = [
     `/**`,
     ` * @file schematic_init.h`,
-    ` * @brief Auto-generated RP2350A hardware map for ${graph.name}`,
+    ` * @brief Auto-generated RP2350A hardware map for ${sanitizeComment(graph.name)}`,
     ` */`,
     `#ifndef SCHEMATIC_INIT_H`,
     `#define SCHEMATIC_INIT_H`,
@@ -257,7 +320,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const periphLines = [
     `/**`,
     ` * @file peripherals.c`,
-    ` * @brief Auto-generated Pico SDK 2.x peripheral initialization for ${graph.name}`,
+    ` * @brief Auto-generated Pico SDK 2.x peripheral initialization for ${sanitizeComment(graph.name)}`,
     ` */`,
     `#include <stdio.h>`,
     `#include "schematic_init.h"`,
@@ -275,7 +338,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   if (dmaNodes.length > 0) periphLines.push(`#include "hardware/dma.h"`);
   if (uartNodes.length > 0) periphLines.push(`#include "hardware/uart.h"`);
   if (spiNodes.length > 0) periphLines.push(`#include "hardware/spi.h"`);
-  if (i2cNodes.length > 0) periphLines.push(`#include "hardware/i2c.h"`);
+  if (i2cNodes.length > 0 || hasI2cDevices) periphLines.push(`#include "hardware/i2c.h"`);
   if (wdtNodes.length > 0) periphLines.push(`#include "hardware/watchdog.h"`);
   if (isrNodes.length > 0) periphLines.push(`#include "hardware/irq.h"`);
   periphLines.push('');
@@ -593,6 +656,71 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     }
   }
 
+  const resolveI2cDeviceBus = (devNode: SchematicNode): string => {
+    const visited = new Set<string>([devNode.id]);
+    const queue: string[] = [devNode.id];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const e of graph.edges) {
+        if (e.target !== cur) continue;
+        const src = nodeById.get(e.source);
+        if (!src || visited.has(src.id)) continue;
+        visited.add(src.id);
+        if (i2cNodes.some((ic) => ic.id === src.id)) {
+          return (src.data.properties.protocol || '').toUpperCase().startsWith('I2C1') ? 'i2c1' : 'i2c0';
+        }
+        queue.push(src.id);
+      }
+    }
+    if (i2cNodes.length > 0) {
+      return (i2cNodes[0].data.properties.protocol || '').toUpperCase().startsWith('I2C1') ? 'i2c1' : 'i2c0';
+    }
+    return 'i2c0';
+  };
+
+  if (hasI2cDevices && i2cNodes.length === 0) {
+    periphLines.push(`    // Default I2C0 bus for wired I2C device(s) (no explicit hw_i2c block placed)`);
+    periphLines.push(`    i2c_init(i2c0, 400000u);`);
+    periphLines.push(`    gpio_set_function(4u, GPIO_FUNC_I2C);`);
+    periphLines.push(`    gpio_set_function(5u, GPIO_FUNC_I2C);`);
+    periphLines.push(`    gpio_pull_up(4u);`);
+    periphLines.push(`    gpio_pull_up(5u);`);
+  }
+
+  for (const oled of ssd1306Nodes) {
+    const bus = resolveI2cDeviceBus(oled);
+    periphLines.push(`    { // ${oled.data.instanceName} — SSD1306 128x64 OLED (I2C 0x3C on ${bus})`);
+    periphLines.push(`        static const uint8_t oled_init_cmds[] = {`);
+    periphLines.push(`            0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0x8D, 0x14, 0xAF`);
+    periphLines.push(`        };`);
+    periphLines.push(`        i2c_write_blocking(${bus}, 0x3Cu, oled_init_cmds, sizeof(oled_init_cmds), false);`);
+    periphLines.push(`    }`);
+  }
+
+  for (const imu of mpu6050Nodes) {
+    const bus = resolveI2cDeviceBus(imu);
+    periphLines.push(`    { // ${imu.data.instanceName} — MPU-6050 6-Axis IMU (I2C 0x68 on ${bus})`);
+    periphLines.push(`        const uint8_t wake_cmd[2] = { 0x6Bu, 0x00u }; // PWR_MGMT_1 = 0 (wake)`);
+    periphLines.push(`        i2c_write_blocking(${bus}, 0x68u, wake_cmd, 2u, false);`);
+    periphLines.push(`        const uint8_t who_reg = 0x75u; // WHO_AM_I`);
+    periphLines.push(`        uint8_t who_val = 0u;`);
+    periphLines.push(`        i2c_write_blocking(${bus}, 0x68u, &who_reg, 1u, true);`);
+    periphLines.push(`        i2c_read_blocking(${bus}, 0x68u, &who_val, 1u, false);`);
+    periphLines.push(`        printf("[MPU6050] WHO_AM_I = 0x%02X\\n", who_val);`);
+    periphLines.push(`    }`);
+  }
+
+  for (const bme of bme280Nodes) {
+    const bus = resolveI2cDeviceBus(bme);
+    periphLines.push(`    { // ${bme.data.instanceName} — BME280 Env Sensor (I2C 0x76 on ${bus})`);
+    periphLines.push(`        const uint8_t id_reg = 0xD0u; // CHIP_ID (expected 0x60)`);
+    periphLines.push(`        uint8_t chip_id = 0u;`);
+    periphLines.push(`        i2c_write_blocking(${bus}, 0x76u, &id_reg, 1u, true);`);
+    periphLines.push(`        i2c_read_blocking(${bus}, 0x76u, &chip_id, 1u, false);`);
+    periphLines.push(`        printf("[BME280] CHIP_ID = 0x%02X\\n", chip_id);`);
+    periphLines.push(`    }`);
+  }
+
   if (dmaNodes.length > 0) {
     periphLines.push(`    // Claim DMA channels with configured transfer width`);
     dmaNodes.forEach((d, idx) => {
@@ -842,7 +970,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   const mainLines = [
     `/**`,
     ` * @file main.c`,
-    ` * @brief Entry point for ${graph.name} (Raspberry Pi Pico 2 / RP2350A)`,
+    ` * @brief Entry point for ${sanitizeComment(graph.name)} (Raspberry Pi Pico 2 / RP2350A)`,
     ` * Architecture: ${graph.architecture} | System Clock: ${graph.sysClockMhz} MHz`,
     ` */`,
     `#include <stdio.h>`,
@@ -860,7 +988,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     `    schematic_init_gpio();`,
     `    schematic_init_peripherals();`,
     ``,
-    `    printf("[RP2350] Booted %s (%s @ %u MHz)\\n", "${graph.name}", RP2350_TARGET_ARCH, RP2350_SYS_CLOCK_MHZ);`,
+    `    printf("[RP2350] Booted %s (%s @ %u MHz)\\n", "${escapeCString(sanitizeComment(graph.name))}", RP2350_TARGET_ARCH, RP2350_SYS_CLOCK_MHZ);`,
     ``,
   );
 

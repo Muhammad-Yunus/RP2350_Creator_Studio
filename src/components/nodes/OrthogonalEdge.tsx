@@ -1,30 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { BaseEdge, EdgeLabelRenderer, Position, useEdges, useNodes, type EdgeProps } from '@xyflow/react';
 import { SIGNAL_COLORS, type SchematicEdge, type SchematicNode } from '../../../shared/types.ts';
-import { routeOrthogonalEdge, type Point, type Rect } from '../../utils/orthogonalRouter.ts';
+import {
+  estimateNodeSize,
+  routeOrthogonalEdge,
+  type Point,
+  type Rect,
+  type RoutedResult,
+} from '../../utils/orthogonalRouter.ts';
 
-function estimateNodeSize(node: SchematicNode): { w: number; h: number } {
-  // Prefer measured dimensions from React Flow when available
-  const measuredW = (node as SchematicNode & { measured?: { width?: number; height?: number } }).measured?.width;
-  const measuredH = (node as SchematicNode & { measured?: { width?: number; height?: number } }).measured?.height;
-  if (measuredW && measuredH) {
-    return { w: measuredW, h: measuredH };
-  }
-
-  const shape = node.data?.shape;
-  if (shape === 'pin') return { w: 176, h: 32 };
-  if (shape === 'isr') return { w: 176, h: 32 };
-  if (shape === 'opamp' || shape === 'comparator') return { w: 112, h: 96 };
-  if (shape === 'amux') return { w: 80, h: 128 };
-  if (shape === 'gate_and' || shape === 'gate_or' || shape === 'gate_xor' || shape === 'gate_not') return { w: 80, h: 64 };
-  if (shape === 'resistor' || shape === 'thermistor') return { w: 96, h: 64 };
-  if (shape === 'vref') return { w: 128, h: 32 };
-  if (shape === 'dff') return { w: 80, h: 96 };
-  if (shape === 'lut') return { w: 128, h: 128 };
-
-  const rows = Math.max(node.data?.inputs?.length || 0, node.data?.outputs?.length || 0, 1);
-  return { w: 176, h: 48 + rows * 32 };
-}
+export const SchematicRouteContext = createContext<RoutedResult | null>(null);
 
 interface LabelCandidate {
   x: number;
@@ -292,10 +277,10 @@ export function OrthogonalEdge({
     [allNodes],
   );
 
+  const routedResult = useContext(SchematicRouteContext);
   const { path, points } = useMemo(() => {
-    let hash = 0;
-    for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
-    const laneOffset = ((Math.abs(hash) % 3) - 1) * 16;
+    const shared = routedResult?.routes[id];
+    if (shared) return shared;
 
     return routeOrthogonalEdge({
       sourceX,
@@ -305,11 +290,11 @@ export function OrthogonalEdge({
       sourceId: source,
       targetId: target,
       nodes: nodeRects,
-      channelOffset: laneOffset,
+      channelOffset: 0,
       sourceDir: sourcePosition === Position.Left ? 'left' : 'right',
       targetDir: targetPosition === Position.Left ? 'left' : 'right',
     });
-  }, [nodeRects, id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
+  }, [routedResult, nodeRects, id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition]);
 
   const display = useMemo(
     () => resolveWireDisplay(srcNode, tgtNode, allNodes, allEdges, liveLogicalOn),

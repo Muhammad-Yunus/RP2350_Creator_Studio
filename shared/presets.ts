@@ -55,7 +55,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'dma_video',
       type: 'psocNode',
-      position: { x: 256, y: 224 },
+      position: { x: 304, y: 224 },
       data: {
         instanceName: 'DMA_Video_0',
         subtitle: 'Frame Buffer to HSTX',
@@ -78,7 +78,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'hstx_0',
       type: 'psocNode',
-      position: { x: 512, y: 16 },
+      position: { x: 576, y: 16 },
       data: {
         instanceName: 'HSTX_DVI_0',
         subtitle: 'TMDS Encoder',
@@ -105,7 +105,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pin_dvi_clk',
       type: 'psocNode',
-      position: { x: 768, y: 64 },
+      position: { x: 832, y: 64 },
       data: {
         instanceName: 'Pin_DVI_CLK [GP14]',
         subtitle: 'HSTX2',
@@ -121,7 +121,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pin_dvi_d0',
       type: 'psocNode',
-      position: { x: 768, y: 96 },
+      position: { x: 832, y: 96 },
       data: {
         instanceName: 'Pin_DVI_D0 [GP12]',
         subtitle: 'HSTX0',
@@ -137,7 +137,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pin_dvi_d1',
       type: 'psocNode',
-      position: { x: 768, y: 128 },
+      position: { x: 832, y: 128 },
       data: {
         instanceName: 'Pin_DVI_D1 [GP13]',
         subtitle: 'HSTX1',
@@ -153,7 +153,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pin_dvi_d2',
       type: 'psocNode',
-      position: { x: 768, y: 160 },
+      position: { x: 832, y: 160 },
       data: {
         instanceName: 'Pin_DVI_D2 [GP15]',
         subtitle: 'HSTX3',
@@ -187,7 +187,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'adc_0',
       type: 'psocNode',
-      position: { x: 256, y: 352 },
+      position: { x: 304, y: 368 },
       data: {
         instanceName: 'ADC_SAR_0',
         subtitle: '12-bit 500 ksps',
@@ -207,7 +207,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pio_ws2812',
       type: 'psocNode',
-      position: { x: 512, y: 352 },
+      position: { x: 576, y: 368 },
       data: {
         instanceName: 'PIO_SM_0',
         subtitle: 'WS2812',
@@ -253,7 +253,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pin_ws2812',
       type: 'psocNode',
-      position: { x: 768, y: 400 },
+      position: { x: 832, y: 416 },
       data: {
         instanceName: 'Pin_WS2812 [GP16]',
         subtitle: 'NeoPixel',
@@ -303,7 +303,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'pio_quaddec',
       type: 'psocNode',
-      position: { x: 256, y: 512 },
+      position: { x: 304, y: 528 },
       data: {
         instanceName: 'PIO_SM_1',
         subtitle: 'QuadDec',
@@ -344,7 +344,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'status_1',
       type: 'psocNode',
-      position: { x: 512, y: 512 },
+      position: { x: 576, y: 528 },
       data: {
         instanceName: 'Status_Reg_1',
         subtitle: 'Encoder Status',
@@ -364,7 +364,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'xor_1',
       type: 'psocNode',
-      position: { x: 768, y: 560 },
+      position: { x: 832, y: 576 },
       data: {
         instanceName: 'XOR_1',
         subtitle: 'Edge Detect',
@@ -383,7 +383,7 @@ const presetDviPio: ProjectGraph = {
     {
       id: 'isr_enc',
       type: 'psocNode',
-      position: { x: 912, y: 576 },
+      position: { x: 976, y: 592 },
       data: {
         instanceName: 'ISR_Encoder_Change',
         subtitle: 'IRQ_PIO0_0',
@@ -454,7 +454,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'opamp_1',
       type: 'psocNode',
-      position: { x: 192, y: 48 },
+      position: { x: 208, y: 48 },
       data: {
         instanceName: 'Opamp_1',
         subtitle: 'Vref Buffer',
@@ -473,7 +473,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'comp_1',
       type: 'psocNode',
-      position: { x: 624, y: 64 },
+      position: { x: 736, y: 64 },
       data: {
         instanceName: 'Comp_1',
         subtitle: 'Thermal Limit',
@@ -492,7 +492,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'isr_ot',
       type: 'psocNode',
-      position: { x: 864, y: 96 },
+      position: { x: 976, y: 96 },
       data: {
         instanceName: 'ISR_OverTemp',
         subtitle: 'IRQ_COMP_0',
@@ -542,7 +542,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'therm_1',
       type: 'psocNode',
-      position: { x: 224, y: 288 },
+      position: { x: 256, y: 288 },
       data: {
         instanceName: 'Thermistor_1',
         subtitle: 'NTC 10K',
@@ -558,7 +558,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'res_1',
       type: 'psocNode',
-      position: { x: 352, y: 288 },
+      position: { x: 416, y: 288 },
       data: {
         instanceName: 'R_1',
         subtitle: '10K',
@@ -574,7 +574,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'amux_1',
       type: 'psocNode',
-      position: { x: 480, y: 192 },
+      position: { x: 576, y: 192 },
       data: {
         instanceName: 'AMux_1',
         subtitle: '2:1 Analog Mux',
@@ -594,7 +594,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'clk_1',
       type: 'psocNode',
-      position: { x: 352, y: 416 },
+      position: { x: 416, y: 416 },
       data: {
         instanceName: 'Clock_1',
         subtitle: 'PLL_USB / ADC',
@@ -611,7 +611,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'adc_1',
       type: 'psocNode',
-      position: { x: 624, y: 224 },
+      position: { x: 736, y: 224 },
       data: {
         instanceName: 'ADC_SAR_1',
         subtitle: '12-bit 500 ksps',
@@ -638,7 +638,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'dma_1',
       type: 'psocNode',
-      position: { x: 864, y: 224 },
+      position: { x: 976, y: 224 },
       data: {
         instanceName: 'DMA_1',
         subtitle: 'DMA_Ch_1',
@@ -661,7 +661,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'pwm_1',
       type: 'psocNode',
-      position: { x: 864, y: 384 },
+      position: { x: 976, y: 384 },
       data: {
         instanceName: 'PWM_1',
         subtitle: 'PWM7B (Slice 7)',
@@ -678,7 +678,7 @@ const presetAnalogSensor: ProjectGraph = {
     {
       id: 'pin_fan',
       type: 'psocNode',
-      position: { x: 1088, y: 432 },
+      position: { x: 1216, y: 432 },
       data: {
         instanceName: 'Pin_FAN_PWM [GP15]',
         subtitle: 'PWM7B',
@@ -762,7 +762,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'clk_usb',
       type: 'psocNode',
-      position: { x: 16, y: 400 },
+      position: { x: 16, y: 448 },
       data: {
         instanceName: 'Clock_1',
         subtitle: 'PLL_USB',
@@ -781,7 +781,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'capsense_1',
       type: 'psocNode',
-      position: { x: 224, y: 48 },
+      position: { x: 256, y: 48 },
       data: {
         instanceName: 'CapSense_1',
         subtitle: 'CSD Touch Scan',
@@ -808,7 +808,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'lut_1',
       type: 'psocNode',
-      position: { x: 448, y: 208 },
+      position: { x: 560, y: 208 },
       data: {
         instanceName: 'LUT_1',
         subtitle: 'Look-Up Table',
@@ -828,7 +828,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'and_1',
       type: 'psocNode',
-      position: { x: 608, y: 240 },
+      position: { x: 768, y: 240 },
       data: {
         instanceName: 'AND_1',
         subtitle: 'Gate',
@@ -847,7 +847,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'dff_1',
       type: 'psocNode',
-      position: { x: 720, y: 224 },
+      position: { x: 928, y: 224 },
       data: {
         instanceName: 'DFF_1',
         subtitle: 'Debounce FF',
@@ -866,7 +866,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'dma_1',
       type: 'psocNode',
-      position: { x: 448, y: 384 },
+      position: { x: 560, y: 416 },
       data: {
         instanceName: 'DMA_1',
         subtitle: 'GDMA Audio Feed',
@@ -891,7 +891,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'usb_hid',
       type: 'psocNode',
-      position: { x: 848, y: 48 },
+      position: { x: 1088, y: 48 },
       data: {
         instanceName: 'TinyUSB_HID_1',
         subtitle: 'CDC / HID Keyboard',
@@ -915,7 +915,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'i2s_tx',
       type: 'psocNode',
-      position: { x: 848, y: 384 },
+      position: { x: 1088, y: 416 },
       data: {
         instanceName: 'I2S_TX_1',
         subtitle: 'Stereo PIO Audio',
@@ -962,7 +962,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'pin_aud_l',
       type: 'psocNode',
-      position: { x: 1088, y: 432 },
+      position: { x: 1328, y: 464 },
       data: {
         instanceName: 'Pin_I2S_WS [GP18]',
         subtitle: 'I2S_WS',
@@ -978,7 +978,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'pin_aud_r',
       type: 'psocNode',
-      position: { x: 1088, y: 464 },
+      position: { x: 1328, y: 496 },
       data: {
         instanceName: 'Pin_I2S_BCLK [GP19]',
         subtitle: 'I2S_BCLK',
@@ -994,7 +994,7 @@ const presetUsbHidAudio: ProjectGraph = {
     {
       id: 'isr_touch',
       type: 'psocNode',
-      position: { x: 848, y: 544 },
+      position: { x: 1088, y: 576 },
       data: {
         instanceName: 'ISR_DMA_Audio',
         subtitle: 'IRQ_DMA_0',

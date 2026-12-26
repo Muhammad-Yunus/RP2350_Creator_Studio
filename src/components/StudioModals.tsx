@@ -80,7 +80,7 @@ export function SettingsModal() {
                 <input
                   type="number"
                   min={12}
-                  max={200}
+                  max={250}
                   value={sysClockMhz}
                   onChange={(e) => setSysClockMhz(Number(e.target.value) || 150)}
                   className="w-20 px-2 py-1 font-mono text-[12px] border border-slate-300 rounded-[2px]"
