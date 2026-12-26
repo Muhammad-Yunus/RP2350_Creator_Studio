@@ -615,15 +615,74 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
   periphLines.push(`}`);
   periphLines.push('');
 
-  // Real structured telemetry matching Live Probe Web Serial parser
+  // Schematic-truthful serial telemetry (Arduino Serial Plotter key:value format)
+  // Emits ONLY real analog ADC and digital GPIO channels actually wired on the schematic.
+  const sanitizeTelLabel = (raw: string): string =>
+    raw
+      .replace(/\[\s*GP\d+\s*\]/gi, '')
+      .trim()
+      .replace(/[^A-Za-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'CH';
+
+  const telEntries: Array<{ key: string; expr: string; adcCh?: number }> = [];
+  const claimedAnalogGp = new Set<number>();
+  const usedTelKeys = new Set<string>();
+  const uniqueTelKey = (base: string): string => {
+    let k = base;
+    let n = 2;
+    while (usedTelKeys.has(k)) {
+      k = `${base}_${n++}`;
+    }
+    usedTelKeys.add(k);
+    return k;
+  };
+
+  for (const adc of adcNodes) {
+    const { gp, ch } = resolveAdcPin(adc);
+    claimedAnalogGp.add(gp);
+    const label = sanitizeTelLabel(adc.data.instanceName || 'ADC');
+    const key = uniqueTelKey(ch === 4 ? `${label}[TEMP]` : `${label}[GP${gp}]`);
+    telEntries.push({
+      key,
+      expr: adcNodes.length > 1 ? `adc_ch_${telEntries.length}` : `(unsigned)adc_raw`,
+      adcCh: adcNodes.length > 1 ? ch : undefined,
+    });
+  }
+
+  for (const pn of pinNodes) {
+    if (telEntries.length >= 8) break;
+    const gp = getPinNumber(pn);
+    if (gp === null || claimedAnalogGp.has(gp)) continue;
+    const isAnalogPin =
+      pn.data.inputs.some((p) => p.signal === 'analog') ||
+      pn.data.outputs.some((p) => p.signal === 'analog');
+    if (isAnalogPin) continue;
+    const label = sanitizeTelLabel(pn.data.instanceName || `GP${gp}`);
+    const key = uniqueTelKey(`${label}[GP${gp}]`);
+    telEntries.push({ key, expr: `(unsigned)gpio_get(${gp}u)` });
+  }
+
   periphLines.push(`void schematic_emit_telemetry(uint32_t tick, uint16_t adc_raw) {`);
-  const probeGp = pinNodes.slice(0, 4).map((p) => getPinNumber(p)).filter((v): v is number => v !== null);
-  const c0 = probeGp[0] !== undefined ? `gpio_get(${probeGp[0]}u)` : `(tick & 1u)`;
-  const c1 = probeGp[1] !== undefined ? `gpio_get(${probeGp[1]}u)` : `((tick >> 1) & 1u)`;
-  const c2 = probeGp[2] !== undefined ? `gpio_get(${probeGp[2]}u)` : `((tick >> 2) & 1u)`;
-  const c3 = probeGp[3] !== undefined ? `gpio_get(${probeGp[3]}u)` : `((tick >> 3) & 1u)`;
-  periphLines.push(`    printf("TEL:%lu,%u,%u,%u,%u,%u\\n",`);
-  periphLines.push(`           (unsigned long)tick, (unsigned)(${c0}), (unsigned)(${c1}), (unsigned)(${c2}), (unsigned)(${c3}), (unsigned)adc_raw);`);
+  periphLines.push(`    (void)tick;`);
+  if (telEntries.length === 0) {
+    periphLines.push(`    (void)adc_raw;`);
+    periphLines.push(`    // No ADC or digital GPIO Pin Terminals on schematic — nothing to stream.`);
+  } else {
+    if (adcNodes.length > 1) {
+      periphLines.push(`    (void)adc_raw;`);
+      telEntries.forEach((entry, idx) => {
+        if (entry.adcCh !== undefined) {
+          periphLines.push(`    adc_select_input(${entry.adcCh}u);`);
+          periphLines.push(`    unsigned adc_ch_${idx} = (unsigned)adc_read();`);
+        }
+      });
+    } else if (adcNodes.length === 0) {
+      periphLines.push(`    (void)adc_raw;`);
+    }
+    const fmt = telEntries.map((e) => `${e.key}:%u`).join(',');
+    const args = telEntries.map((e) => e.expr).join(', ');
+    periphLines.push(`    printf("${fmt}\\n", ${args});`);
+  }
   periphLines.push(`}`);
 
   // Determine GPIO pins already claimed by dedicated hardware peripherals so we never fight them with gpio_put()

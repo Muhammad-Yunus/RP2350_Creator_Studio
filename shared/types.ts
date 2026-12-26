@@ -219,14 +219,20 @@ export interface PioAssemblyResult {
   labels: Record<string, number>;
 }
 
+export type TelemetryChannelKind = 'analog' | 'digital';
+
+export interface TelemetryChannelMeta {
+  key: string;
+  label: string;
+  pin?: string;
+  kind: TelemetryChannelKind;
+  unit?: string;
+}
+
 export interface TelemetrySample {
   ts: number;
   tick: number;
-  ch0: number;
-  ch1: number;
-  ch2: number;
-  ch3: number;
-  adcRaw?: number;
+  values: Record<string, number>;
 }
 
 export interface ProjectSummary {

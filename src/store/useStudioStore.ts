@@ -19,6 +19,7 @@ import {
   type SchematicNode,
   type SchematicNodeData,
   type SignalCategory,
+  type TelemetryChannelMeta,
   type TelemetrySample,
   type ToolchainStatus,
 } from '../../shared/types.ts';
@@ -57,7 +58,7 @@ const EMPTY_GRAPH: ProjectGraph = {
 
 const EMPTY_ANALYSIS = analyzeSchematic(EMPTY_GRAPH);
 const MAX_HISTORY = 30;
-const MAX_TELEMETRY = 120;
+const DEFAULT_CAPTURE_DEPTH = 1000;
 
 function nowTime(): string {
   return new Date().toLocaleTimeString('en-US', { hour12: false });
@@ -184,6 +185,8 @@ interface StudioState {
   serialConnected: boolean;
   serialPortLabel: string | null;
   telemetrySamples: TelemetrySample[];
+  telemetryChannels: TelemetryChannelMeta[];
+  captureDepth: number;
 
   // Actions
   setWorkspaceMode: (mode: WorkspaceMode) => void;
@@ -213,7 +216,8 @@ interface StudioState {
   addSerialLine: (level: LogEntry['level'], text: string, source?: string) => void;
   clearLogs: () => void;
   clearTelemetry: () => void;
-  pushTelemetrySample: (sample: TelemetrySample) => void;
+  setCaptureDepth: (depth: number) => void;
+  pushTelemetrySample: (sample: TelemetrySample, channels?: TelemetryChannelMeta[]) => void;
   setSerialStatus: (connected: boolean, label?: string | null) => void;
 
   // Graph actions
@@ -358,6 +362,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   serialConnected: false,
   serialPortLabel: null,
   telemetrySamples: [],
+  telemetryChannels: [],
+  captureDepth: DEFAULT_CAPTURE_DEPTH,
 
   setWorkspaceMode: (mode) => set({ workspaceMode: mode }),
   setRightTab: (tab) => set({ rightTab: tab }),
@@ -475,12 +481,42 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     else set({ systemLogs: [] });
   },
 
-  clearTelemetry: () => set({ telemetrySamples: [] }),
+  clearTelemetry: () => set({ telemetrySamples: [], telemetryChannels: [] }),
 
-  pushTelemetrySample: (sample) =>
-    set((s) => ({
-      telemetrySamples: [...s.telemetrySamples.slice(-(MAX_TELEMETRY - 1)), sample],
-    })),
+  setCaptureDepth: (depth) =>
+    set((s) => {
+      const clamped = Math.min(5000, Math.max(100, Math.round(depth)));
+      return {
+        captureDepth: clamped,
+        telemetrySamples: s.telemetrySamples.slice(-clamped),
+      };
+    }),
+
+  pushTelemetrySample: (sample, incomingChannels) =>
+    set((s) => {
+      const nextChannels = s.telemetryChannels.slice();
+      const idxByKey = new Map(nextChannels.map((c, i) => [c.key, i]));
+      const incomingMap = new Map((incomingChannels || []).map((c) => [c.key, c]));
+      for (const [key, val] of Object.entries(sample.values)) {
+        const meta = incomingMap.get(key);
+        const mustBeAnalog = !Number.isInteger(val) || val < 0 || val > 1;
+        const existingIdx = idxByKey.get(key);
+        if (existingIdx === undefined) {
+          idxByKey.set(key, nextChannels.length);
+          nextChannels.push(
+            meta
+              ? { ...meta, kind: mustBeAnalog ? 'analog' : meta.kind }
+              : { key, label: key, kind: mustBeAnalog ? 'analog' : 'digital', unit: mustBeAnalog ? 'raw' : undefined },
+          );
+        } else if (mustBeAnalog && nextChannels[existingIdx].kind !== 'analog') {
+          nextChannels[existingIdx] = { ...nextChannels[existingIdx], kind: 'analog', unit: 'raw' };
+        }
+      }
+      return {
+        telemetrySamples: [...s.telemetrySamples.slice(-(s.captureDepth - 1)), sample],
+        telemetryChannels: nextChannels,
+      };
+    }),
 
   setSerialStatus: (connected, label = null) => set({ serialConnected: connected, serialPortLabel: label }),
 

@@ -488,7 +488,7 @@ picotool load -f build/${projectSlug || 'project'}.uf2`}</pre>
           <div>
             <div className="font-semibold text-slate-900 mb-1">Web Serial Telemetry Format</div>
             <p className="text-[11.5px] text-slate-600">
-              Generated firmware emits <span className="font-mono text-slate-900">TEL:&lt;tick&gt;,&lt;ch0&gt;,&lt;ch1&gt;,&lt;ch2&gt;,&lt;ch3&gt;,&lt;adc_raw&gt;</span> frames every 50ms over USB CDC, parsed live by the <strong>Live Probe</strong> panel.
+              Generated firmware emits clean <span className="font-mono text-slate-900">Name[GPxx]:value</span> frames every 50ms strictly for ADC and digital GPIO blocks actually wired on your schematic (e.g. <span className="font-mono text-slate-900">ADC_POT[GP26]:2048</span>). The <strong>Live Probe</strong> scope automatically renders analog oscilloscope curves and digital logic lanes to match.
             </p>
           </div>
         </div>

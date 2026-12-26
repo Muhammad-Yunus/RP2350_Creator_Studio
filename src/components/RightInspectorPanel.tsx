@@ -1,10 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
-  ChevronDown,
-  ChevronRight,
   FileCode2,
-  Link2,
   Lock,
   RotateCcw,
   RotateCw,
@@ -14,102 +11,18 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore.ts';
 import { serialSession } from './BottomTerminalPanel.tsx';
-import { getPinOrientation, type SchematicEdge, type SchematicNode, type TelemetrySample } from '../../shared/types.ts';
-
-function parseTelemetryLine(raw: string): TelemetrySample | null {
-  // Format emitted by generated RP2350 firmware: TEL:<tick>,<ch0>,<ch1>,<ch2>,<ch3>,<adc_raw>
-  const m = raw.trim().match(/^TEL:(\d+),([01]),([01]),([01]),([01]),(\d+)$/);
-  if (!m) return null;
-  return {
-    ts: Date.now(),
-    tick: parseInt(m[1], 10),
-    ch0: parseInt(m[2], 10),
-    ch1: parseInt(m[3], 10),
-    ch2: parseInt(m[4], 10),
-    ch3: parseInt(m[5], 10),
-    adcRaw: parseInt(m[6], 10),
-  };
-}
-
-function RealLogicTraceView({
-  samples,
-  connected,
-}: {
-  samples: TelemetrySample[];
-  connected: boolean;
-}) {
-  const buildPath = (extractor: (s: TelemetrySample) => number) => {
-    if (samples.length === 0) return 'M 0 16 L 180 16';
-    const w = 180;
-    const step = samples.length > 1 ? w / (samples.length - 1) : w;
-    let d = '';
-    samples.forEach((s, idx) => {
-      const x = idx * step;
-      const y = extractor(s) ? 3 : 16;
-      if (idx === 0) {
-        d += `M 0 ${y}`;
-      } else {
-        const prevY = extractor(samples[idx - 1]) ? 3 : 16;
-        d += ` L ${x.toFixed(1)} ${prevY} L ${x.toFixed(1)} ${y}`;
-      }
-    });
-    return d;
-  };
-
-  const latest = samples[samples.length - 1];
-  const channels: Array<{ ch: string; name: string; color: string; read: (s: TelemetrySample) => number }> = [
-    { ch: 'CH0', name: 'CLK', color: '#3B82F6', read: (s) => s.ch0 },
-    { ch: 'CH1', name: 'DATA', color: '#A78BFA', read: (s) => s.ch1 },
-    { ch: 'CH2', name: 'PIO_TX', color: '#34D399', read: (s) => s.ch2 },
-    { ch: 'CH3', name: 'PWM', color: '#FBBF24', read: (s) => s.ch3 },
-  ];
-
-  return (
-    <div className="bg-[#181C2B] border border-[#2B3147] rounded-[8px] px-3 py-2.5 text-slate-200 select-none shadow-inner">
-      <div className="space-y-2 font-mono text-[9.5px]">
-        {channels.map((row) => (
-          <div key={row.ch} className="grid grid-cols-[44px_1fr] items-center gap-2">
-            <div className="leading-tight">
-              <div className="text-[8.5px] font-bold text-slate-400">{row.ch}</div>
-              <div className="text-[9px] font-semibold" style={{ color: row.color }}>
-                {row.name}
-              </div>
-            </div>
-            <svg viewBox="0 0 180 20" className="w-full h-[22px] overflow-visible">
-              <line x1="0" y1="16" x2="180" y2="16" stroke="#2D354F" strokeWidth="1" strokeDasharray="3 3" />
-              <path
-                d={buildPath(row.read)}
-                fill="none"
-                stroke={samples.length > 0 ? row.color : `${row.color}55`}
-                strokeWidth="1.6"
-                strokeLinejoin="miter"
-              />
-            </svg>
-          </div>
-        ))}
-      </div>
-
-      <div className="pt-2 mt-2 border-t border-[#2B3147] flex items-center justify-between text-[9px] font-mono tabular-nums">
-        {samples.length === 0 ? (
-          <span className="text-slate-400">
-            {connected ? 'Listening for TEL: frames...' : 'Disconnected — awaiting TEL: stream'}
-          </span>
-        ) : (
-          <>
-            <span className="text-slate-400">
-              {samples.length} pts · Tick #{latest?.tick ?? 0}
-            </span>
-            {latest && latest.adcRaw !== undefined && (
-              <span className="text-amber-300">
-                ADC {latest.adcRaw} ({((latest.adcRaw * 3.3) / 4095).toFixed(2)}V)
-              </span>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
+import { LiveProbeScope } from './LiveProbeScope.tsx';
+import { LiveProbeAnalytics } from './LiveProbeAnalytics.tsx';
+import { parseTelemetryLine, type ParsedTelemetryFrame } from '../utils/telemetryParser.ts';
+import {
+  createDefaultDecoderConfig,
+  createDefaultTriggerConfig,
+  decodeProtocol,
+  evaluateTriggers,
+  type DecoderConfig,
+  type TriggerConfig,
+} from '../utils/probeEngine.ts';
+import { getPinOrientation, type SchematicEdge, type SchematicNode } from '../../shared/types.ts';
 
 const CLOCK_PRESETS = [
   { label: '12 MHz (Crystal)', hz: 12_000_000 },
@@ -1385,9 +1298,15 @@ function ComponentPropertiesForm({
 }
 
 export function RightInspectorPanel() {
-  const [propsExpanded, setPropsExpanded] = useState(true);
+  const [parserFormat, setParserFormat] = useState<ParsedTelemetryFrame['sourceFormat'] | null>(null);
+  const [vrefVolts, setVrefVolts] = useState<number>(3.3);
+  const [dotMode, setDotMode] = useState<'auto' | 'on' | 'off'>('auto');
+  const [triggerConfig, setTriggerConfig] = useState<TriggerConfig>(createDefaultTriggerConfig);
+  const [decoderConfig, setDecoderConfig] = useState<DecoderConfig>(createDefaultDecoderConfig);
+  const [jumpToTickReq, setJumpToTickReq] = useState<{ tick: number; nonce: number } | null>(null);
 
   const {
+    projectSlug,
     rightTab,
     nodes,
     edges,
@@ -1397,6 +1316,8 @@ export function RightInspectorPanel() {
     serialConnected,
     serialPortLabel,
     telemetrySamples,
+    telemetryChannels,
+    captureDepth,
     rightPanelWidth,
     setRightPanelWidth,
     setRightTab,
@@ -1406,25 +1327,61 @@ export function RightInspectorPanel() {
     addSystemLog,
     pushTelemetrySample,
     clearTelemetry,
+    setCaptureDepth,
     updateNodeData,
     updateNodeProperty,
     openNodeInPio,
     deleteNode,
   } = useStudioStore();
 
+  const triggerEvents = useMemo(
+    () => evaluateTriggers(telemetrySamples, telemetryChannels, triggerConfig, vrefVolts),
+    [telemetrySamples, telemetryChannels, triggerConfig, vrefVolts],
+  );
+  const decodedEvents = useMemo(
+    () => decodeProtocol(telemetrySamples, telemetryChannels, decoderConfig),
+    [telemetrySamples, telemetryChannels, decoderConfig],
+  );
+
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
 
   const handleConnectWebSerial = async () => {
-    if (serialConnected && serialSession.port) {
+    if (serialConnected || serialSession.port) {
+      serialSession.closing = true;
+      const activeReader = serialSession.reader;
+      const activeLoop = serialSession.readLoopPromise;
+      const activeWriter = serialSession.writer;
+      const activePort = serialSession.port;
+
       try {
-        await serialSession.writer?.close();
-        await serialSession.port.close?.();
+        if (activeReader) {
+          await activeReader.cancel().catch(() => {});
+        }
+        if (activeLoop) {
+          await activeLoop.catch(() => {});
+        }
+        if (activeWriter) {
+          await activeWriter.close().catch(() => {});
+          try {
+            activeWriter.releaseLock();
+          } catch {
+            // already released
+          }
+        }
+        if (activePort?.close) {
+          await activePort.close();
+        }
       } catch (err) {
         addSystemLog('warn', `Serial close warning: ${err instanceof Error ? err.message : String(err)}`, 'serial');
+      } finally {
+        serialSession.reader = null;
+        serialSession.readLoopPromise = null;
+        serialSession.writer = null;
+        serialSession.port = null;
+        serialSession.closing = false;
+        setSerialStatus(false, null);
       }
-      serialSession.port = null;
-      serialSession.writer = null;
-      setSerialStatus(false, null);
+      addSerialLine('info', 'Disconnected from Pico 2 Web Serial.', 'serial');
       addSystemLog('info', 'Disconnected Web Serial port.', 'serial');
       return;
     }
@@ -1449,6 +1406,7 @@ export function RightInspectorPanel() {
     try {
       const port = await nav.serial.requestPort();
       await port.open({ baudRate });
+      serialSession.closing = false;
       serialSession.port = port;
       if (port.writable) {
         serialSession.writer = port.writable.getWriter();
@@ -1459,35 +1417,59 @@ export function RightInspectorPanel() {
 
       if (port.readable) {
         const reader = port.readable.getReader();
+        serialSession.reader = reader;
         const decoder = new TextDecoder();
         let partial = '';
-        void (async () => {
+        let rxSeq = 0;
+        const loop = (async () => {
           try {
-            while (true) {
+            while (!serialSession.closing) {
               const { value, done } = await reader.read();
-              if (done) break;
+              if (done || serialSession.closing) break;
               partial += decoder.decode(value, { stream: true });
               const lines = partial.split(/\r?\n/);
               partial = lines.pop() || '';
               for (const line of lines) {
+                if (serialSession.closing) break;
                 if (!line.trim()) continue;
-                const sample = parseTelemetryLine(line);
-                if (sample) {
-                  pushTelemetrySample(sample);
+                const parsed = parseTelemetryLine(line, rxSeq);
+                if (parsed) {
+                  rxSeq = parsed.sample.tick + 1;
+                  setParserFormat(parsed.sourceFormat);
+                  pushTelemetrySample(parsed.sample, parsed.channels);
+                  if (parsed.sourceFormat !== 'legacy_tel') {
+                    addSerialLine('info', line, 'pico2');
+                  }
                 } else {
                   addSerialLine('info', line, 'pico2');
                 }
               }
             }
           } catch (readErr) {
-            addSerialLine('error', `Serial read stopped: ${readErr instanceof Error ? readErr.message : String(readErr)}`, 'serial');
-            setSerialStatus(false, null);
+            if (!serialSession.closing) {
+              addSerialLine('error', `Serial read stopped: ${readErr instanceof Error ? readErr.message : String(readErr)}`, 'serial');
+            }
           } finally {
-            reader.releaseLock();
+            try {
+              reader.releaseLock();
+            } catch {
+              // already released
+            }
+            if (serialSession.reader === reader) {
+              serialSession.reader = null;
+            }
+            if (!serialSession.closing) {
+              serialSession.port = null;
+              serialSession.writer = null;
+              serialSession.readLoopPromise = null;
+              setSerialStatus(false, null);
+            }
           }
         })();
+        serialSession.readLoopPromise = loop;
       }
     } catch (err) {
+      serialSession.closing = false;
       addSystemLog('warn', err instanceof Error ? err.message : 'Serial port selection canceled.', 'serial');
     }
   };
@@ -1578,8 +1560,8 @@ export function RightInspectorPanel() {
                       : 'bg-[#C51A4A] hover:bg-[#9E143B] text-white'
                   }`}
                 >
-                  {serialConnected ? <Usb className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                  <span>{serialConnected ? 'Disconnect USB' : 'Connect Pico 2 (USB)'}</span>
+                  <Usb className="w-3.5 h-3.5" />
+                  <span>{serialConnected ? 'Disconnect' : 'Connect'}</span>
                 </button>
                 <button
                   type="button"
@@ -1592,40 +1574,43 @@ export function RightInspectorPanel() {
                 </button>
               </div>
 
-              <RealLogicTraceView samples={telemetrySamples} connected={serialConnected} />
+              <LiveProbeScope
+                samples={telemetrySamples}
+                channels={telemetryChannels}
+                connected={serialConnected}
+                vrefVolts={vrefVolts}
+                triggerConfig={triggerConfig}
+                triggerEvents={triggerEvents}
+                decodedEvents={decodedEvents}
+                jumpToTickReq={jumpToTickReq}
+                dotMode={dotMode}
+                onClear={() => {
+                  clearTelemetry();
+                  setParserFormat(null);
+                }}
+              />
             </div>
 
-            {/* Bottom: Stacked Collapsible Component Properties (exact mockup layout) */}
-            <div className="flex-1 flex flex-col min-h-0">
-              <button
-                type="button"
-                onClick={() => setPropsExpanded((v) => !v)}
-                className="px-3 py-2.5 flex items-center justify-between text-[12px] font-display font-bold text-slate-900 hover:bg-slate-50 cursor-pointer shrink-0"
-              >
-                <span>Component Properties</span>
-                {propsExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
-                )}
-              </button>
-
-              {propsExpanded && (
-                <div className="px-3 pb-3 flex-1 overflow-y-auto">
-                  <ComponentPropertiesForm
-                    selectedNode={selectedNode}
-                    nodes={nodes}
-                    edges={edges}
-                    compact
-                    pinoutLocked={pinoutLocked}
-                    onUpdateData={updateNodeData}
-                    onUpdateProperty={updateNodeProperty}
-                    onOpenPio={openNodeInPio}
-                    onDelete={deleteNode}
-                  />
-                </div>
-              )}
-            </div>
+            {/* Bottom: Adaptive Measurements, Universal Trigger & Protocol Decoder */}
+            <LiveProbeAnalytics
+              samples={telemetrySamples}
+              channels={telemetryChannels}
+              parserFormat={parserFormat}
+              vrefVolts={vrefVolts}
+              onChangeVref={setVrefVolts}
+              dotMode={dotMode}
+              onChangeDotMode={setDotMode}
+              captureDepth={captureDepth}
+              onChangeCaptureDepth={setCaptureDepth}
+              triggerConfig={triggerConfig}
+              onChangeTrigger={setTriggerConfig}
+              triggerEvents={triggerEvents}
+              decoderConfig={decoderConfig}
+              onChangeDecoder={setDecoderConfig}
+              decodedEvents={decodedEvents}
+              onJumpToTick={(tick) => setJumpToTickReq({ tick, nonce: Date.now() })}
+              projectSlug={projectSlug}
+            />
           </>
         )}
 

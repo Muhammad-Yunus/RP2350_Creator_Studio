@@ -4,10 +4,16 @@ import { useStudioStore } from '../store/useStudioStore.ts';
 
 export const serialSession: {
   port: { readable?: ReadableStream<Uint8Array> | null; writable?: WritableStream<Uint8Array> | null; close?: () => Promise<void> } | null;
+  reader: ReadableStreamDefaultReader<Uint8Array> | null;
   writer: WritableStreamDefaultWriter<Uint8Array> | null;
+  readLoopPromise: Promise<void> | null;
+  closing: boolean;
 } = {
   port: null,
+  reader: null,
   writer: null,
+  readLoopPromise: null,
+  closing: false,
 };
 
 const BAUD_RATES = [9600, 57600, 115200, 230400, 921600];
