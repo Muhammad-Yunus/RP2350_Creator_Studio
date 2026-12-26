@@ -65,7 +65,7 @@ export function PresetsGalleryView() {
               RP2350 Reference Presets &amp; Workspace Projects
             </h2>
             <p className="text-[12.5px] text-slate-600 mt-0.5">
-              Apply a validated schematic preset or manage projects persisted on disk under <span className="font-mono">./projects/</span>.
+              Static read-only templates — saving edits creates a new project copy under <span className="font-mono">./projects/</span>.
             </p>
           </div>
           <button
@@ -151,7 +151,7 @@ export function PresetsGalleryView() {
                     className="flex items-center gap-1 px-2.5 py-1 bg-[#FCE7ED] hover:bg-[#C51A4A] text-[#881337] hover:text-white text-[11px] font-semibold rounded-[3px] transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <Layers className="w-3 h-3" />
-                    <span>{loadingPresetId === preset.id ? 'Loading...' : 'Apply Preset'}</span>
+                    <span>{loadingPresetId === preset.id ? 'Opening...' : 'Open Preset'}</span>
                   </button>
                 </div>
               </div>

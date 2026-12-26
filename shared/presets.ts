@@ -201,7 +201,7 @@ const presetDviPio: ProjectGraph = {
           { id: 'soc', label: 'soc', side: 'right', signal: 'digital' },
           { id: 'data', label: 'data', side: 'right', signal: 'digital' },
         ],
-        properties: { gpio: 26, pin: 'GP26', resolutionBits: 12, sampleRateKsps: 500 },
+        properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
       },
     },
     {
@@ -230,8 +230,6 @@ const presetDviPio: ProjectGraph = {
           stateMachine: 'SM0',
           clockDiv: 18.75,
           fifoJoin: 'TX',
-          gpio: 16,
-          pin: 'GP16',
           frequencyLabel: '800 kHz',
         },
         pioProgram: {
@@ -324,8 +322,6 @@ const presetDviPio: ProjectGraph = {
           stateMachine: 'SM1',
           clockDiv: 1.0,
           fifoJoin: 'RX',
-          gpio: 2,
-          pin: 'GP2',
         },
         pioProgram: {
           programName: 'quaddec',
@@ -634,7 +630,7 @@ const presetAnalogSensor: ProjectGraph = {
           { id: 'eoc', label: 'eoc', side: 'right', signal: 'digital' },
           { id: 'data', label: 'data', side: 'right', signal: 'digital' },
         ],
-        properties: { gpio: 26, pin: 'GP26', resolutionBits: 12, sampleRateKsps: 500 },
+        properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
       },
     },
 
@@ -676,7 +672,7 @@ const presetAnalogSensor: ProjectGraph = {
         symbolKind: 'pwm',
         inputs: [{ id: 'duty', label: 'duty', side: 'left', signal: 'digital' }],
         outputs: [{ id: 'pwm_out', label: 'out', side: 'right', signal: 'digital' }],
-        properties: { pwmSlice: 7, gpio: 15, pin: 'GP15', dutyCycle: 65, frequencyLabel: '25 kHz' },
+        properties: { pwmSlice: 7, dutyCycle: 65, frequencyLabel: '25 kHz' },
       },
     },
     {
@@ -941,8 +937,6 @@ const presetUsbHidAudio: ProjectGraph = {
           stateMachine: 'SM0',
           clockDiv: 4.0,
           fifoJoin: 'TX',
-          gpio: 18,
-          pin: 'GP18',
           frequencyLabel: '48 kHz',
         },
         pioProgram: {

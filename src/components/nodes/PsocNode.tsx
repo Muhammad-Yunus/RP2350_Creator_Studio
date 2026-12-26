@@ -1,6 +1,7 @@
-import React from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import React, { useEffect } from 'react';
+import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import {
+  getPinOrientation,
   HEADER_THEMES,
   SIGNAL_COLORS,
   type SchematicNode,
@@ -171,10 +172,70 @@ function InternalSymbol({ kind, accent }: { kind?: SchematicNodeData['symbolKind
   }
 }
 
+function PinDirectionGlyph({
+  direction,
+  orientation,
+  color,
+}: {
+  direction: 'IN' | 'OUT' | 'BIDIR';
+  orientation: 'RIGHT' | 'LEFT';
+  color: string;
+}) {
+  if (direction === 'BIDIR') {
+    return (
+      <svg width="16" height="12" viewBox="0 0 16 12" className="shrink-0" aria-label="Bidirectional pin">
+        <line x1="4.5" y1="6" x2="11.5" y2="6" stroke={color} strokeWidth="1.5" />
+        <polygon points="0.8,6 5.2,2.6 5.2,9.4" fill={color} />
+        <polygon points="15.2,6 10.8,2.6 10.8,9.4" fill={color} />
+      </svg>
+    );
+  }
+  // OUT points away from the schematic wire (toward the label/outside world);
+  // IN points from the label/outside world back toward the schematic wire.
+  const pointsRight = (orientation === 'RIGHT' && direction === 'OUT') || (orientation === 'LEFT' && direction === 'IN');
+  return (
+    <svg
+      width="13"
+      height="12"
+      viewBox="0 0 13 12"
+      className="shrink-0"
+      aria-label={direction === 'OUT' ? 'Output pin' : 'Input pin'}
+    >
+      {pointsRight ? (
+        <>
+          <line x1="0.5" y1="6" x2="8.5" y2="6" stroke={color} strokeWidth="1.5" />
+          <polygon points="12.5,6 7.5,2.4 7.5,9.6" fill={color} />
+        </>
+      ) : (
+        <>
+          <line x1="4.5" y1="6" x2="12.5" y2="6" stroke={color} strokeWidth="1.5" />
+          <polygon points="0.5,6 5.5,2.4 5.5,9.6" fill={color} />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
   const showPreviews = useStudioStore((s) => s.showNodePreviews);
   const openNodeInPio = useStudioStore((s) => s.openNodeInPio);
+  const updateNodeInternals = useUpdateNodeInternals();
   const theme = HEADER_THEMES[data.headerTheme] || HEADER_THEMES.green;
+
+  const pinOrientation = data.shape === 'pin' ? getPinOrientation(data) : null;
+  const pinDirection = data.shape === 'pin' ? (data.properties.direction || 'OUT') : null;
+  const pinPortsKey =
+    data.shape === 'pin'
+      ? `${pinOrientation}:${pinDirection}:${data.inputs.map((p) => `${p.id}-${p.side}`).join(',')}:${data.outputs
+          .map((p) => `${p.id}-${p.side}`)
+          .join(',')}`
+      : '';
+
+  useEffect(() => {
+    if (data.shape === 'pin') {
+      updateNodeInternals(id);
+    }
+  }, [data.shape, id, pinPortsKey, updateNodeInternals]);
 
   const handleDoubleClick = (e: React.MouseEvent) => {
     if (data.pioProgram) {
@@ -187,56 +248,66 @@ export function PsocNode({ id, data }: NodeProps<SchematicNode>) {
   if (data.shape === 'pin') {
     const hasOut = data.outputs.length > 0;
     const hasIn = data.inputs.length > 0;
-    const outOnLeft = hasOut && !hasIn && data.outputs[0].side === 'left';
+    const orientation = pinOrientation || 'RIGHT';
+    const direction = pinDirection || 'OUT';
+    const portOnLeft = orientation === 'RIGHT';
+    const handlePos = portOnLeft ? Position.Left : Position.Right;
     const stroke = theme.accent;
-    const showLeftPad = hasIn || outOnLeft;
-    const showRightPad = hasOut && !outOnLeft;
-    const alignClass =
-      showLeftPad && showRightPad
-        ? 'justify-between'
-        : showRightPad
-          ? 'justify-end'
-          : showLeftPad
-            ? 'justify-start'
-            : 'justify-center';
+
+    const padSvg = (
+      <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
+        <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
+        <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
+        <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
+      </svg>
+    );
+    const arrowSvg = <PinDirectionGlyph direction={direction} orientation={orientation} color={stroke} />;
+    const labelSpan = (
+      <span className="font-mono text-[10px] font-medium text-slate-800 whitespace-nowrap truncate max-w-[134px] bg-white/95 px-1.5 h-[22px] leading-[20px] border border-slate-200 rounded-[2px]">
+        {data.instanceName}
+      </span>
+    );
+
     return (
       <div className="schematic-selected-ring relative w-[176px] h-[32px] select-none">
-        <div className={`w-full h-full flex items-center gap-1.5 ${alignClass}`}>
-          {showLeftPad && (
-            <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
-              <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
-              <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
-              <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
-            </svg>
-          )}
-          <span className={`font-mono text-[10px] font-medium text-slate-800 whitespace-nowrap truncate ${showLeftPad && showRightPad ? 'max-w-[132px]' : 'max-w-[144px]'} bg-white/95 px-1.5 h-[22px] leading-[20px] border border-slate-200 rounded-[2px]`}>
-            {data.instanceName}
-          </span>
-          {showRightPad && (
-            <svg width="14" height="14" viewBox="0 0 14 14" className="shrink-0">
-              <rect x="1" y="1" width="12" height="12" fill="#FFFFFF" stroke={stroke} strokeWidth="1.5" />
-              <line x1="1" y1="1" x2="13" y2="13" stroke={stroke} strokeWidth="1.1" />
-              <line x1="13" y1="1" x2="1" y2="13" stroke={stroke} strokeWidth="1.1" />
-            </svg>
+        <div className={`w-full h-full flex items-center gap-1 ${portOnLeft ? 'justify-start' : 'justify-end'}`}>
+          {portOnLeft ? (
+            <>
+              {padSvg}
+              {arrowSvg}
+              {labelSpan}
+            </>
+          ) : (
+            <>
+              {labelSpan}
+              {arrowSvg}
+              {padSvg}
+            </>
           )}
         </div>
         {hasIn && (
           <Handle
             type="target"
-            position={Position.Left}
+            position={handlePos}
             id={data.inputs[0].id}
-            style={{ background: SIGNAL_COLORS[data.inputs[0].signal] || stroke, left: 0, top: 16 }}
+            style={{
+              background: SIGNAL_COLORS[data.inputs[0].signal] || stroke,
+              ...(portOnLeft ? { left: 0 } : { right: 0 }),
+              top: 16,
+              zIndex: hasOut ? 1 : 2,
+            }}
           />
         )}
         {hasOut && (
           <Handle
             type="source"
-            position={outOnLeft ? Position.Left : Position.Right}
+            position={handlePos}
             id={data.outputs[0].id}
             style={{
               background: SIGNAL_COLORS[data.outputs[0].signal] || stroke,
-              ...(outOnLeft ? { left: 0 } : { right: 0 }),
+              ...(portOnLeft ? { left: 0 } : { right: 0 }),
               top: 16,
+              zIndex: 2,
             }}
           />
         )}

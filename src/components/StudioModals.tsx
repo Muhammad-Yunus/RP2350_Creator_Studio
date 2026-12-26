@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, RefreshCw, Usb, X, XCircle } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore.ts';
 import type { ArchitectureTarget } from '../../shared/types.ts';
@@ -340,6 +340,107 @@ export function NewProjectModal() {
             className="px-3 py-1.5 bg-[#C51A4A] hover:bg-[#9E143B] text-white text-[12px] font-semibold rounded-[3px] cursor-pointer"
           >
             Create Project
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function SavePresetCopyModal() {
+  const {
+    saveCopyOpen,
+    projectSlug,
+    projectName,
+    projectsList,
+    setSaveCopyOpen,
+    savePresetAsNewProject,
+  } = useStudioStore();
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!saveCopyOpen) return;
+    const base = (projectSlug || 'project').replace(/_copy(_\d+)?$/, '');
+    const existingSlugs = new Set(projectsList.map((p) => p.slug));
+    let candidate = `${base}_copy`;
+    let n = 2;
+    while (existingSlugs.has(candidate)) {
+      candidate = `${base}_copy_${n}`;
+      n += 1;
+    }
+    setName(candidate);
+    setError('');
+  }, [saveCopyOpen, projectSlug, projectsList]);
+
+  if (!saveCopyOpen) return null;
+
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^[^a-z0-9]+/, '')
+    .slice(0, 48);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slug) {
+      setError('Enter a valid project name.');
+      return;
+    }
+    setError('');
+    setSubmitting(true);
+    const result = await savePresetAsNewProject(slug, name.trim() || slug);
+    setSubmitting(false);
+    if (!result.ok) {
+      setError(result.error || 'Could not save project copy.');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4">
+      <form onSubmit={handleSubmit} className="w-full max-w-md bg-white border border-slate-200 rounded-[4px] shadow-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <h3 className="font-display text-[14px] font-semibold text-slate-900">Save Preset as New Project Copy</h3>
+          <button type="button" onClick={() => setSaveCopyOpen(false)} className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3 text-[12px]">
+          <p className="text-[11.5px] text-slate-600 leading-relaxed">
+            Preset <span className="font-mono font-semibold text-slate-800">{projectName}</span> is static and will not be modified. Save your edits as a new project copy:
+          </p>
+          <label className="block">
+            <span className="block text-[11px] font-medium text-slate-700 mb-1">New Project Name</span>
+            <input
+              type="text"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full px-2.5 py-1.5 font-mono border border-slate-300 rounded-[2px] focus:outline-none focus:border-[#C51A4A]"
+            />
+            <span className="block text-[10.5px] font-mono text-slate-500 mt-1">
+              Folder: ./projects/{slug || '...'}/
+            </span>
+          </label>
+          {error && <div className="text-[11.5px] text-red-700">{error}</div>}
+        </div>
+
+        <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setSaveCopyOpen(false)}
+            className="px-3 py-1.5 border border-slate-300 bg-white text-slate-700 text-[12px] rounded-[3px] cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-3 py-1.5 bg-[#C51A4A] hover:bg-[#9E143B] text-white text-[12px] font-semibold rounded-[3px] cursor-pointer disabled:opacity-60"
+          >
+            {submitting ? 'Saving...' : 'Save as Copy'}
           </button>
         </div>
       </form>

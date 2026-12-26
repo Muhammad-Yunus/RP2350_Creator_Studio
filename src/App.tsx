@@ -9,7 +9,7 @@ import { RightInspectorPanel } from './components/RightInspectorPanel.tsx';
 import { CodeViewerPanel } from './components/CodeViewerPanel.tsx';
 import { VisualPioStudio } from './components/VisualPioStudio.tsx';
 import { PresetsGalleryView } from './components/PresetsGalleryView.tsx';
-import { HelpModal, NewProjectModal, SettingsModal } from './components/StudioModals.tsx';
+import { HelpModal, NewProjectModal, SavePresetCopyModal, SettingsModal } from './components/StudioModals.tsx';
 import { useStudioStore } from './store/useStudioStore.ts';
 
 export default function App() {
@@ -21,8 +21,10 @@ export default function App() {
     architecture,
     serialConnected,
     dirty,
+    selectedNodeId,
     bootstrap,
     saveCurrentProject,
+    rotatePinOrientation,
     undo,
     redo,
   } = useStudioStore();
@@ -31,12 +33,17 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
-  // Global keyboard shortcuts (Ctrl+S, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z)
+  // Global keyboard shortcuts (Ctrl+S, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, R to flip GPIO Pin Terminal)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inEditable =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable || target.closest('.cm-editor'));
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('.cm-editor'));
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -47,11 +54,25 @@ export default function App() {
       } else if (!inEditable && (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
         e.preventDefault();
         redo();
+      } else if (
+        !inEditable &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'r' &&
+        (workspaceMode === 'schematic' || workspaceMode === 'split') &&
+        selectedNodeId
+      ) {
+        const node = useStudioStore.getState().nodes.find((n) => n.id === selectedNodeId);
+        if (node?.data.shape === 'pin') {
+          e.preventDefault();
+          rotatePinOrientation(selectedNodeId);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [saveCurrentProject, undo, redo]);
+  }, [saveCurrentProject, rotatePinOrientation, selectedNodeId, workspaceMode, undo, redo]);
 
   // Guard unsaved changes on tab close
   useEffect(() => {
@@ -150,6 +171,7 @@ export default function App() {
 
       <SettingsModal />
       <NewProjectModal />
+      <SavePresetCopyModal />
       <HelpModal />
     </div>
   );

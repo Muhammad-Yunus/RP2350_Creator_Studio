@@ -325,13 +325,36 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
 
   periphLines.push(`void schematic_init_peripherals(void) {`);
 
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const resolvePioPin = (pioNode: (typeof pioMeta)[number]['node']): number => {
+    const outEdge = graph.edges.find((e) => {
+      if (e.source !== pioNode.id) return false;
+      const tgt = nodeById.get(e.target);
+      return Boolean(tgt && tgt.data.shape === 'pin');
+    });
+    if (outEdge) {
+      const gp = getPinNumber(nodeById.get(outEdge.target)!);
+      if (gp !== null) return gp;
+    }
+    const inEdge = graph.edges.find((e) => {
+      if (e.target !== pioNode.id) return false;
+      const src = nodeById.get(e.source);
+      return Boolean(src && src.data.shape === 'pin');
+    });
+    if (inEdge) {
+      const gp = getPinNumber(nodeById.get(inEdge.source)!);
+      if (gp !== null) return gp;
+    }
+    return pioNode.data.properties.gpio ?? 16;
+  };
+
   if (pioMeta.length > 0) {
     periphLines.push(`    // PIO State Machines`);
     for (const pm of pioMeta) {
       const cfg = pm.node.data.pioProgram!;
       const pioInst = cfg.pioBlock.toLowerCase();
       const smIdx = cfg.stateMachine.replace('SM', '');
-      const pin = pm.node.data.properties.gpio ?? 16;
+      const pin = resolvePioPin(pm.node);
       const clkDiv = Math.max(1.0, Number(cfg.clockDiv || 1));
       periphLines.push(`    { // ${pm.node.data.instanceName}`);
       periphLines.push(`        uint offset = pio_add_program(${pioInst}, &${pm.progName}_program);`);
@@ -340,18 +363,25 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     }
   }
 
-  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  const ANALOG_GLUE_CATALOGS = new Set(['opamp', 'amux', 'resistor', 'thermistor', 'comparator']);
   const resolveAdcPin = (adc: (typeof adcNodes)[number]): { gp: number; ch: number } => {
-    const inEdge = graph.edges.find((e) => {
-      if (e.target !== adc.id) return false;
-      const src = nodeById.get(e.source);
-      return Boolean(src && src.data.shape === 'pin');
-    });
-    if (inEdge) {
-      const src = nodeById.get(inEdge.source)!;
-      const termGp = getPinNumber(src);
-      if (termGp !== null && termGp >= 26 && termGp <= 28) {
-        return { gp: termGp, ch: termGp - 26 };
+    const visited = new Set<string>([adc.id]);
+    const queue: string[] = [adc.id];
+    while (queue.length > 0) {
+      const curId = queue.shift()!;
+      for (const e of graph.edges) {
+        if (e.target !== curId) continue;
+        const src = nodeById.get(e.source);
+        if (!src || visited.has(src.id)) continue;
+        visited.add(src.id);
+        if (src.data.shape === 'pin') {
+          const termGp = getPinNumber(src);
+          if (termGp !== null && termGp >= 26 && termGp <= 28) {
+            return { gp: termGp, ch: termGp - 26 };
+          }
+        } else if (ANALOG_GLUE_CATALOGS.has(src.data.catalogId)) {
+          queue.push(src.id);
+        }
       }
     }
     const rawGp = adc.data.properties.gpio ?? 26;
@@ -616,7 +646,7 @@ export function generateProjectFiles(graph: ProjectGraph): GeneratedFiles {
     peripheralGp.add(sdaPin);
     peripheralGp.add(sclPin);
   }
-  for (const pm of pioMeta) peripheralGp.add(pm.node.data.properties.gpio ?? 16);
+  for (const pm of pioMeta) peripheralGp.add(resolvePioPin(pm.node));
   if (hstxNodes.length > 0) {
     for (let p = 12; p <= 15; p++) peripheralGp.add(p);
   }

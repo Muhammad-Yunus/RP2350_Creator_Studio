@@ -17,6 +17,7 @@ import {
   Maximize2,
   Minus,
   Plus,
+  RotateCcw,
   Save,
 } from 'lucide-react';
 import { PsocNode } from './nodes/PsocNode.tsx';
@@ -43,6 +44,7 @@ function SchematicCanvasInner() {
     showNodePreviews,
     isSaving,
     dirty,
+    activePresetId,
     onNodesChange,
     onEdgesChange,
     onConnect,
@@ -51,6 +53,7 @@ function SchematicCanvasInner() {
     addNodeById,
     setShowNodePreviews,
     saveCurrentProject,
+    resetActivePreset,
     setBottomTab,
   } = useStudioStore();
 
@@ -111,18 +114,30 @@ function SchematicCanvasInner() {
             <span>Node Previews</span>
           </button>
 
+          {activePresetId && (
+            <button
+              type="button"
+              onClick={() => resetActivePreset()}
+              title="Reload untouched static preset template"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium bg-white text-slate-700 border border-slate-200 rounded-[6px] shadow-xs hover:bg-slate-50 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+              <span>Reset Preset</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={isSaving}
             onClick={() => void saveCurrentProject()}
             className={`flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-semibold rounded-[6px] border shadow-xs cursor-pointer transition-colors ${
-              dirty
+              dirty || activePresetId
                 ? 'bg-[#FCE7ED] text-[#881337] border-[#FBCFE8] hover:bg-[#FBCFE8]/60'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{isSaving ? 'Saving...' : 'Save Graph'}</span>
+            <span>{isSaving ? 'Saving...' : activePresetId ? 'Save as Copy' : 'Save Graph'}</span>
           </button>
         </div>
       </div>

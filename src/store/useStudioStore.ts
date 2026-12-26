@@ -5,21 +5,22 @@ import {
   type EdgeChangeset,
   type NodeChangeset,
 } from '@xyflow/react';
-import type {
-  ArchitectureTarget,
-  BuildHistoryItem,
-  DiskFileInfo,
-  DrcDiagnostic,
-  PioProgramConfig,
-  PresetRecord,
-  ProjectGraph,
-  ProjectSummary,
-  SchematicEdge,
-  SchematicNode,
-  SchematicNodeData,
-  SignalCategory,
-  TelemetrySample,
-  ToolchainStatus,
+import {
+  getPinOrientation,
+  type ArchitectureTarget,
+  type BuildHistoryItem,
+  type DiskFileInfo,
+  type DrcDiagnostic,
+  type PioProgramConfig,
+  type PresetRecord,
+  type ProjectGraph,
+  type ProjectSummary,
+  type SchematicEdge,
+  type SchematicNode,
+  type SchematicNodeData,
+  type SignalCategory,
+  type TelemetrySample,
+  type ToolchainStatus,
 } from '../../shared/types.ts';
 import { BLOCK_CATALOG, type CatalogItem } from '../../shared/catalog.ts';
 import { analyzeSchematic, type ResourceUsage } from '../../shared/drc.ts';
@@ -155,8 +156,10 @@ interface StudioState {
   searchQuery: string;
   baudRate: number;
   autoScroll: boolean;
+  activePresetId: string | null;
   settingsOpen: boolean;
   newProjectOpen: boolean;
+  saveCopyOpen: boolean;
   helpOpen: boolean;
   pinoutPanelCollapsed: boolean;
   libraryPanelCollapsed: boolean;
@@ -193,6 +196,7 @@ interface StudioState {
   setAutoScroll: (v: boolean) => void;
   setSettingsOpen: (v: boolean) => void;
   setNewProjectOpen: (v: boolean) => void;
+  setSaveCopyOpen: (v: boolean) => void;
   setHelpOpen: (v: boolean) => void;
   setPinoutPanelCollapsed: (v: boolean) => void;
   setLibraryPanelCollapsed: (v: boolean) => void;
@@ -223,6 +227,7 @@ interface StudioState {
   addNodeById: (catalogId: string, position?: { x: number; y: number }) => void;
   updateNodeData: (nodeId: string, patch: Partial<SchematicNodeData>) => void;
   updateNodeProperty: (nodeId: string, key: string, value: unknown) => void;
+  rotatePinOrientation: (nodeId: string) => void;
   updatePioProgram: (nodeId: string, program: PioProgramConfig) => void;
   deleteNode: (nodeId: string) => void;
   deleteSelected: () => void;
@@ -237,7 +242,20 @@ interface StudioState {
   fetchToolchain: () => Promise<void>;
   loadProjectBySlug: (slug: string) => Promise<void>;
   saveCurrentProject: () => Promise<boolean>;
-  createNewProject: (params: { slug: string; name: string; description?: string; presetId?: string; architecture?: ArchitectureTarget }) => Promise<{ ok: boolean; error?: string }>;
+  createNewProject: (params: {
+    slug: string;
+    name: string;
+    description?: string;
+    presetId?: string;
+    architecture?: ArchitectureTarget;
+    sysClockMhz?: number;
+    enableUsbStdio?: boolean;
+    enableUartStdio?: boolean;
+    nodes?: SchematicNode[];
+    edges?: SchematicEdge[];
+  }) => Promise<{ ok: boolean; error?: string }>;
+  savePresetAsNewProject: (slug: string, name: string) => Promise<{ ok: boolean; error?: string }>;
+  resetActivePreset: () => void;
   deleteProject: (slug: string) => Promise<{ ok: boolean; error?: string }>;
   loadPresetIntoProject: (preset: PresetRecord) => Promise<void>;
   runBuild: () => Promise<void>;
@@ -314,8 +332,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   searchQuery: '',
   baudRate: 115200,
   autoScroll: true,
+  activePresetId: null,
   settingsOpen: false,
   newProjectOpen: false,
+  saveCopyOpen: false,
   helpOpen: false,
   pinoutPanelCollapsed: initialUiPrefs.pinoutPanelCollapsed,
   libraryPanelCollapsed: initialUiPrefs.libraryPanelCollapsed,
@@ -353,6 +373,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setAutoScroll: (v) => set({ autoScroll: v }),
   setSettingsOpen: (v) => set({ settingsOpen: v }),
   setNewProjectOpen: (v) => set({ newProjectOpen: v }),
+  setSaveCopyOpen: (v) => set({ saveCopyOpen: v }),
   setHelpOpen: (v) => set({ helpOpen: v }),
   setPinoutPanelCollapsed: (v) => {
     set({ pinoutPanelCollapsed: v });
@@ -660,18 +681,27 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         }
         let nextInputs = n.data.inputs;
         let nextOutputs = n.data.outputs;
-        if (key === 'direction' && n.data.shape === 'pin') {
+        if ((key === 'direction' || key === 'pinOrientation') && n.data.shape === 'pin') {
           const sig = n.data.inputs[0]?.signal || n.data.outputs[0]?.signal || 'digital';
-          if (value === 'OUT') {
-            nextInputs = [{ id: 'in', label: '', side: 'left', signal: sig }];
+          const curDir = (key === 'direction' ? value : n.data.properties.direction || 'OUT') as
+            | 'IN'
+            | 'OUT'
+            | 'BIDIR';
+          const curOrientation =
+            key === 'pinOrientation' && (value === 'RIGHT' || value === 'LEFT')
+              ? value
+              : getPinOrientation(n.data);
+          const portSide = curOrientation === 'RIGHT' ? 'left' : 'right';
+          nextProps.pinOrientation = curOrientation;
+          if (curDir === 'OUT') {
+            nextInputs = [{ id: 'in', label: '', side: portSide, signal: sig }];
             nextOutputs = [];
-          } else if (value === 'IN') {
-            const keepLeft = n.data.outputs[0]?.side === 'left' && n.data.inputs.length === 0;
+          } else if (curDir === 'IN') {
             nextInputs = [];
-            nextOutputs = [{ id: 'out', label: '', side: keepLeft ? 'left' : 'right', signal: sig }];
-          } else if (value === 'BIDIR') {
-            nextInputs = [{ id: 'in', label: '', side: 'left', signal: sig }];
-            nextOutputs = [{ id: 'out', label: '', side: 'right', signal: sig }];
+            nextOutputs = [{ id: 'out', label: '', side: portSide, signal: sig }];
+          } else if (curDir === 'BIDIR') {
+            nextInputs = [{ id: 'in', label: '', side: portSide, signal: sig }];
+            nextOutputs = [{ id: 'out', label: '', side: portSide, signal: sig }];
           }
         }
         return {
@@ -699,6 +729,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         resources: analysis.resources,
       };
     });
+  },
+
+  rotatePinOrientation: (nodeId) => {
+    const target = get().nodes.find((n) => n.id === nodeId);
+    if (!target || target.data.shape !== 'pin') return;
+    const nextOrientation = getPinOrientation(target.data) === 'RIGHT' ? 'LEFT' : 'RIGHT';
+    get().updateNodeProperty(nodeId, 'pinOrientation', nextOrientation);
   },
 
   updatePioProgram: (nodeId, program) => {
@@ -826,6 +863,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       historyFuture: [],
       selectedNodeId: firstPio || graph.nodes[0]?.id || null,
       activePioNodeId: firstPio,
+      activePresetId: null,
       dirty: !markClean,
       lastSavedAt: graph.updatedAt,
       diagnostics: analysis.diagnostics,
@@ -941,6 +979,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   saveCurrentProject: async () => {
     const s = get();
     if (!s.projectSlug) return false;
+    if (s.activePresetId) {
+      set({ saveCopyOpen: true });
+      s.addSystemLog('info', 'Built-in presets are static. Save as a new project copy to persist your edits.', 'presets');
+      return false;
+    }
     set({ isSaving: true });
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(s.projectSlug)}/save`, {
@@ -1031,27 +1074,31 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  loadPresetIntoProject: async (preset) => {
+  savePresetAsNewProject: async (slug, name) => {
     const s = get();
-    const targetSlug = preset.graph.slug;
-    const existsOnDisk = s.projectsList.some((p) => p.slug === targetSlug);
-
-    if (!existsOnDisk) {
-      const created = await get().createNewProject({
-        slug: targetSlug,
-        name: preset.name,
-        description: preset.description,
-        architecture: preset.architecture,
-        presetId: preset.id,
-      });
-      if (created.ok) {
-        set({ workspaceMode: 'schematic' });
-        return;
-      }
+    const result = await get().createNewProject({
+      slug,
+      name,
+      description: s.projectDescription,
+      architecture: s.architecture,
+      presetId: s.activePresetId || undefined,
+      sysClockMhz: s.sysClockMhz,
+      enableUsbStdio: s.enableUsbStdio,
+      enableUartStdio: s.enableUartStdio,
+      nodes: structuredClone(s.nodes),
+      edges: structuredClone(s.edges),
+    });
+    if (result.ok) {
+      set({ saveCopyOpen: false, activePresetId: null, workspaceMode: 'schematic' });
     }
+    return result;
+  },
 
-    // Always apply the latest built-in preset graph directly so gallery selections
-    // never load a stale previously-seeded copy from projects/.
+  resetActivePreset: () => {
+    const s = get();
+    if (!s.activePresetId) return;
+    const preset = s.presetsList.find((p) => p.id === s.activePresetId);
+    if (!preset) return;
     const cloned = structuredClone(preset.graph);
     const analysis = analyzeSchematic(cloned);
     const firstPio = cloned.nodes.find((n) => n.data.pioProgram)?.id || null;
@@ -1069,7 +1116,36 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       edges: cloned.edges,
       selectedNodeId: firstPio || cloned.nodes[0]?.id || null,
       activePioNodeId: firstPio,
-      dirty: true,
+      dirty: false,
+      diagnostics: analysis.diagnostics,
+      resources: analysis.resources,
+    });
+    s.addSystemLog('info', `Reloaded static preset "${preset.name}".`, 'presets');
+  },
+
+  loadPresetIntoProject: async (preset) => {
+    const s = get();
+    // Always open built-in presets as a clean static template draft so neither
+    // the preset nor any existing saved project copy is ever overwritten.
+    const cloned = structuredClone(preset.graph);
+    const analysis = analyzeSchematic(cloned);
+    const firstPio = cloned.nodes.find((n) => n.data.pioProgram)?.id || null;
+    set({
+      historyPast: pushUndo(s),
+      historyFuture: [],
+      projectSlug: cloned.slug,
+      projectName: cloned.name,
+      projectDescription: cloned.description,
+      architecture: cloned.architecture,
+      sysClockMhz: cloned.sysClockMhz,
+      enableUsbStdio: cloned.enableUsbStdio ?? true,
+      enableUartStdio: cloned.enableUartStdio ?? false,
+      nodes: cloned.nodes,
+      edges: cloned.edges,
+      selectedNodeId: firstPio || cloned.nodes[0]?.id || null,
+      activePioNodeId: firstPio,
+      activePresetId: preset.id,
+      dirty: false,
       lastBuildStatus: 'never',
       uf2Available: false,
       diskFiles: [],
@@ -1078,16 +1154,17 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       resources: analysis.resources,
       workspaceMode: 'schematic',
     });
-    if (!existsOnDisk) {
-      s.addSystemLog('warn', `Applied preset "${preset.name}" in memory.`, 'presets');
-    } else {
-      s.addSystemLog('info', `Loaded latest preset template "${preset.name}". Save or Build to update ./projects/${targetSlug}.`, 'presets');
-    }
+    s.addSystemLog('info', `Opened static preset "${preset.name}". Saving creates a new project copy under ./projects/.`, 'presets');
   },
 
   runBuild: async () => {
     const s = get();
     if (s.isBuilding || !s.projectSlug) return;
+    if (s.activePresetId) {
+      set({ saveCopyOpen: true });
+      s.addSystemLog('info', 'Save this static preset as a new project copy before building.', 'presets');
+      return;
+    }
     set({ isBuilding: true, bottomTab: 'log' });
     const saved = await get().saveCurrentProject();
     if (!saved) {
@@ -1187,6 +1264,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   runFlash: async () => {
     const s = get();
     if (!s.projectSlug || s.isFlashing) return;
+    if (s.activePresetId) {
+      set({ saveCopyOpen: true });
+      s.addSystemLog('info', 'Save this static preset as a new project copy before building & flashing.', 'presets');
+      return;
+    }
     set({ isFlashing: true, bottomTab: 'log', bottomPanelCollapsed: false });
     // Clear previous progressKey marker so a fresh flash starts its own progress line
     set((state) => ({

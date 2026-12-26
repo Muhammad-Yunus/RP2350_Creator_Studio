@@ -116,6 +116,7 @@ export interface SchematicNodeData {
     messageText?: string;
     sendIntervalMs?: number;
     direction?: 'IN' | 'OUT' | 'BIDIR';
+    pinOrientation?: 'RIGHT' | 'LEFT';
     pullMode?: 'NONE' | 'PULL_UP' | 'PULL_DOWN';
     driveStrength?: '2mA' | '4mA' | '8mA' | '12mA';
     slewRate?: 'SLOW' | 'FAST';
@@ -135,6 +136,23 @@ export interface SchematicNodeData {
     notes?: string;
   };
   pioProgram?: PioProgramConfig;
+}
+
+/**
+ * Returns the visual facing of a GPIO Pin Terminal:
+ * - 'RIGHT': wire port box on the left (x=0), label on the right
+ * - 'LEFT':  label on the left, wire port box on the right (x=176)
+ */
+export function getPinOrientation(data: Pick<SchematicNodeData, 'inputs' | 'outputs' | 'properties'>): 'RIGHT' | 'LEFT' {
+  const explicit = data.properties.pinOrientation;
+  if (explicit === 'RIGHT' || explicit === 'LEFT') return explicit;
+  if (data.outputs.length > 0 && data.inputs.length === 0) {
+    return data.outputs[0].side === 'left' ? 'RIGHT' : 'LEFT';
+  }
+  if (data.inputs.length > 0 && data.outputs.length === 0) {
+    return data.inputs[0].side === 'right' ? 'LEFT' : 'RIGHT';
+  }
+  return data.properties.direction === 'IN' ? 'LEFT' : 'RIGHT';
 }
 
 export interface SchematicNode {

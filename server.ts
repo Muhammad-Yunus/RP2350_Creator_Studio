@@ -331,9 +331,14 @@ async function detectToolchain(): Promise<ToolchainStatus & { writableProjects: 
 const createProjectSchema = z.object({
   slug: z.string().regex(SLUG_REGEX, 'Slug must be lowercase letters, numbers, underscores, or hyphens'),
   name: z.string().min(1).max(80),
-  description: z.string().max(400).optional(),
+  description: z.string().max(600).optional(),
   architecture: z.enum(['rp2350-arm-s', 'rp2350-riscv']).optional(),
   presetId: z.string().optional(),
+  sysClockMhz: z.number().int().min(12).max(200).optional(),
+  enableUsbStdio: z.boolean().optional(),
+  enableUartStdio: z.boolean().optional(),
+  nodes: z.array(z.any()).optional(),
+  edges: z.array(z.any()).optional(),
 });
 
 const saveProjectSchema = z.object({
@@ -441,7 +446,7 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project payload' });
       return;
     }
-    const { slug, name, description, architecture, presetId } = parsed.data;
+    const { slug, name, description, architecture, presetId, sysClockMhz, enableUsbStdio, enableUartStdio, nodes, edges } = parsed.data;
     const existing = db.select().from(projects).where(eq(projects.slug, slug)).get();
     if (existing) {
       res.status(409).json({ error: `Project "${slug}" already exists.` });
@@ -459,11 +464,11 @@ async function startServer(): Promise<void> {
       name,
       description: description || preset?.description || 'Custom RP2350 schematic project',
       architecture: architecture || preset?.architecture || 'rp2350-arm-s',
-      sysClockMhz: preset?.graph.sysClockMhz || 150,
-      enableUsbStdio: preset?.graph.enableUsbStdio ?? true,
-      enableUartStdio: preset?.graph.enableUartStdio ?? false,
-      nodes: preset ? structuredClone(preset.graph.nodes) : [],
-      edges: preset ? structuredClone(preset.graph.edges) : [],
+      sysClockMhz: sysClockMhz ?? preset?.graph.sysClockMhz ?? 150,
+      enableUsbStdio: enableUsbStdio ?? preset?.graph.enableUsbStdio ?? true,
+      enableUartStdio: enableUartStdio ?? preset?.graph.enableUartStdio ?? false,
+      nodes: nodes ? structuredClone(nodes) : preset ? structuredClone(preset.graph.nodes) : [],
+      edges: edges ? structuredClone(edges) : preset ? structuredClone(preset.graph.edges) : [],
       updatedAt: now,
     };
 

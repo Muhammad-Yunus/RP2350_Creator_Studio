@@ -7,13 +7,14 @@ import {
   Link2,
   Lock,
   RotateCcw,
+  RotateCw,
   SlidersHorizontal,
   Trash2,
   Usb,
 } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore.ts';
 import { serialSession } from './BottomTerminalPanel.tsx';
-import type { SchematicEdge, SchematicNode, TelemetrySample } from '../../shared/types.ts';
+import { getPinOrientation, type SchematicEdge, type SchematicNode, type TelemetrySample } from '../../shared/types.ts';
 
 function parseTelemetryLine(raw: string): TelemetrySample | null {
   // Format emitted by generated RP2350 firmware: TEL:<tick>,<ch0>,<ch1>,<ch2>,<ch3>,<adc_raw>
@@ -257,12 +258,24 @@ function ComponentPropertiesForm({
           )
       : [];
   const isCtrlDrivingPwm = ctrlPwmTargetNodes.length > 0;
-  const adcInPinNode = isAdc
-    ? edges
-        .filter((e) => e.target === selectedNode.id)
-        .map((e) => nodeById.get(e.source))
-        .find((n) => n && n.data.shape === 'pin') || null
-    : null;
+  const adcInPinNode = (() => {
+    if (!isAdc) return null;
+    const glue = new Set(['opamp', 'amux', 'resistor', 'thermistor', 'comparator']);
+    const visited = new Set<string>([selectedNode.id]);
+    const queue: string[] = [selectedNode.id];
+    while (queue.length > 0) {
+      const curId = queue.shift()!;
+      for (const e of edges) {
+        if (e.target !== curId) continue;
+        const src = nodeById.get(e.source);
+        if (!src || visited.has(src.id)) continue;
+        visited.add(src.id);
+        if (src.data.shape === 'pin') return src;
+        if (glue.has(src.data.catalogId)) queue.push(src.id);
+      }
+    }
+    return null;
+  })();
   const findConnectedPin = (handleId: string, dir: 'source' | 'target'): SchematicNode | null => {
     const match = edges.find((e) =>
       dir === 'source'
@@ -288,6 +301,36 @@ function ComponentPropertiesForm({
         { label: 'SDA', node: findConnectedPin('sda', 'source') },
         { label: 'SCL', node: findConnectedPin('scl', 'source') },
       ].filter((x): x is { label: string; node: SchematicNode } => Boolean(x.node))
+    : [];
+  const isPioBlock =
+    Boolean(selectedNode.data.pioProgram) ||
+    cat === 'pio_sm' ||
+    cat === 'custom_pio_asm' ||
+    cat === 'pio_spi_qspi' ||
+    cat === 'ws2812_driver' ||
+    cat === 'quad_decoder' ||
+    cat === 'onewire_ir_dshot';
+  const pioPinLinks = isPioBlock
+    ? (() => {
+        const seen = new Set<string>();
+        const list: Array<{ label: string; node: SchematicNode }> = [];
+        for (const e of edges) {
+          if (e.source === selectedNode.id) {
+            const tgt = nodeById.get(e.target);
+            if (tgt && tgt.data.shape === 'pin' && !seen.has(tgt.id)) {
+              seen.add(tgt.id);
+              list.push({ label: (e.sourceHandle || 'OUT').toUpperCase(), node: tgt });
+            }
+          } else if (e.target === selectedNode.id) {
+            const src = nodeById.get(e.source);
+            if (src && src.data.shape === 'pin' && !seen.has(src.id)) {
+              seen.add(src.id);
+              list.push({ label: (e.targetHandle || 'IN').toUpperCase(), node: src });
+            }
+          }
+        }
+        return list;
+      })()
     : [];
 
   return (
@@ -657,6 +700,21 @@ function ComponentPropertiesForm({
             </label>
           )}
 
+          <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 space-y-0.5">
+            <div className="text-[10px] font-medium text-slate-500">Connected Pin Terminals</div>
+            {pioPinLinks.length > 0 ? (
+              pioPinLinks.map((item) => (
+                <div key={item.node.id} className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                  {item.label}: {item.node.data.instanceName}
+                </div>
+              ))
+            ) : (
+              <div className="text-[10.5px] text-slate-500">
+                Hubungkan <span className="font-mono text-slate-700">GPIO Pin Terminal</span> ke port PIO di kanvas.
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => onOpenPio(selectedNode.id)}
@@ -668,8 +726,26 @@ function ComponentPropertiesForm({
         </>
       )}
 
-      {/* --- GPIO PIN ASSIGNMENT (hidden on PWM wired to terminal and on UART/SPI/I2C/ADC which use Pin Terminals) --- */}
-      {(p.gpio !== undefined || shape === 'pin') && !(isPwm && pwmOutPinNode) && !isSerialBlock && !isAdc && (
+      {/* --- CONNECTED PIN TERMINALS (for PIO blocks without pioProgram attached) --- */}
+      {isPioBlock && !selectedNode.data.pioProgram && (
+        <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 space-y-0.5">
+          <div className="text-[10px] font-medium text-slate-500">Connected Pin Terminals</div>
+          {pioPinLinks.length > 0 ? (
+            pioPinLinks.map((item) => (
+              <div key={item.node.id} className="font-mono text-[11px] font-semibold text-slate-800 truncate">
+                {item.label}: {item.node.data.instanceName}
+              </div>
+            ))
+          ) : (
+            <div className="text-[10.5px] text-slate-500">
+              Hubungkan <span className="font-mono text-slate-700">GPIO Pin Terminal</span> ke port PIO di kanvas.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* --- GPIO PIN ASSIGNMENT (strictly GPIO Pin Terminal only) --- */}
+      {shape === 'pin' && (
         <label className="block">
           <span className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 mb-1">
             <span>GPIO Pin Assignment</span>
@@ -699,6 +775,39 @@ function ComponentPropertiesForm({
       {/* --- GPIO PIN ELECTRICAL SETTINGS --- */}
       {!compact && shape === 'pin' && (
         <>
+          <div className="block">
+            <span className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 mb-1">
+              <span>Pin Orientation</span>
+              <kbd className="font-mono text-[9.5px] text-slate-500 bg-slate-100 border border-slate-200 rounded px-1 py-0 leading-[14px]">
+                R
+              </kbd>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={getPinOrientation(selectedNode.data)}
+                onChange={(e) => onUpdateProperty(selectedNode.id, 'pinOrientation', e.target.value)}
+                className={FIELD_CLS}
+              >
+                <option value="RIGHT">Label Right (Port ←)</option>
+                <option value="LEFT">Label Left (Port →)</option>
+              </select>
+              <button
+                type="button"
+                title="Rotate / Flip Pin (R)"
+                aria-label="Rotate / Flip Pin"
+                onClick={() =>
+                  onUpdateProperty(
+                    selectedNode.id,
+                    'pinOrientation',
+                    getPinOrientation(selectedNode.data) === 'RIGHT' ? 'LEFT' : 'RIGHT',
+                  )
+                }
+                className="shrink-0 h-[30px] w-[30px] flex items-center justify-center rounded-[5px] border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-1.5">
             <label className="block">
               <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Direction</span>
@@ -772,32 +881,10 @@ function ComponentPropertiesForm({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-1.5">
-              <label className="block">
-                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">PWM Slice</span>
-                <select
-                  value={p.pwmSlice ?? 7}
-                  onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmSlice', Number(e.target.value))}
-                  className={FIELD_CLS}
-                >
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <option key={i} value={i}>
-                      Slice {i}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="block text-[10.5px] font-medium text-slate-600 mb-1">Channel</span>
-                <select
-                  value={p.pwmChannel || 'B'}
-                  onChange={(e) => onUpdateProperty(selectedNode.id, 'pwmChannel', e.target.value)}
-                  className={FIELD_CLS}
-                >
-                  <option value="A">Channel A</option>
-                  <option value="B">Channel B</option>
-                </select>
-              </label>
+            <div className="px-2.5 py-1.5 rounded-[6px] border border-slate-200 bg-slate-50/80 text-[10.5px] text-slate-500">
+              Hubungkan <span className="font-mono text-slate-700">GPIO Pin Terminal</span> ke{' '}
+              <span className="font-mono text-slate-700">pwm_out</span> di kanvas. Slice &amp; channel mengikuti pin
+              secara otomatis.
             </div>
           )}
           {!compact && (

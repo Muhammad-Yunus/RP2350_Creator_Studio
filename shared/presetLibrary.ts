@@ -202,7 +202,7 @@ const pwmLedDimmer = mkPreset({
     mkNode('pwm_1', 'pwm_slice', 272, 16, {
       instanceName: 'PWM_LED',
       subtitle: 'PWM7B · 1 kHz',
-      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, gpio: 15, pin: 'GP15', dutyCycle: 40, frequencyLabel: '1 kHz' },
+      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, dutyCycle: 40, frequencyLabel: '1 kHz' },
     }),
     mkPin('pin_led', 'Pin_PWM_LED', 15, 'OUT', 528, 64, 'digital', 'green', { driveStrength: '8mA' }),
   ],
@@ -341,7 +341,7 @@ const ws2812NeopixelStrip = mkPreset({
     mkNode('pio_led', 'ws2812_driver', 512, 16, {
       instanceName: 'PIO_WS2812',
       subtitle: '800 kHz GRB',
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX', gpio: 16, pin: 'GP16', protocol: 'WS2812B 800 kHz GRB' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX', protocol: 'WS2812B 800 kHz GRB' },
     }),
     mkPin('pin_led', 'Pin_NeoPixel', 16, 'OUT', 752, 64, 'digital', 'green', { slewRate: 'FAST', driveStrength: '8mA' }),
   ],
@@ -365,7 +365,7 @@ const quaddecRotaryCounter = mkPreset({
     mkPin('pin_b', 'Pin_EncB', 3, 'IN', 16, 192, 'digital', 'green', { pullMode: 'PULL_UP' }),
     mkNode('quad_1', 'quad_decoder', 256, 112, {
       instanceName: 'PIO_QuadDec',
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX', gpio: 2, pin: 'GP2' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX' },
       pioProgram: {
         programName: 'quaddec_cnt',
         pioBlock: 'PIO0',
@@ -421,12 +421,12 @@ const ntcTempAlarmPwm = mkPreset({
     mkNode('isr_ot', 'isr_flag', 704, 64, { instanceName: 'ISR_OverTemp', properties: { interruptPriority: 0, edgeTrigger: 'RISE' } }),
     mkNode('adc_1', 'adc_sar', 528, 176, {
       instanceName: 'ADC_Temp',
-      properties: { gpio: 27, pin: 'GP27', adcChannel: 1, resolutionBits: 12, sampleRateKsps: 250 },
+      properties: { adcChannel: 1, resolutionBits: 12, sampleRateKsps: 250 },
     }),
     mkNode('pwm_fan', 'pwm_slice', 768, 208, {
       instanceName: 'PWM_Fan',
       subtitle: '25 kHz Fan',
-      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, gpio: 15, pin: 'GP15', dutyCycle: 75, frequencyLabel: '25 kHz' },
+      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, dutyCycle: 75, frequencyLabel: '25 kHz' },
     }),
     mkPin('pin_fan', 'Pin_Fan', 15, 'OUT', 1008, 256, 'digital', 'green'),
   ],
@@ -462,7 +462,7 @@ const dshotEscMotor = mkPreset({
     mkNode('dshot_1', 'onewire_ir_dshot', 512, 128, {
       instanceName: 'DShot600_PIO',
       subtitle: 'DShot600',
-      properties: { pioBlock: 'PIO2', stateMachine: 'SM0', clockDiv: 2.0, protocol: 'DShot600', gpio: 10, pin: 'GP10' },
+      properties: { pioBlock: 'PIO2', stateMachine: 'SM0', clockDiv: 2.0, protocol: 'DShot600' },
       pioProgram: {
         programName: 'dshot600',
         pioBlock: 'PIO2',
@@ -511,7 +511,7 @@ const st7789SpiDisplay = mkPreset({
     mkNode('pwm_bl', 'pwm_slice', 272, 160, {
       instanceName: 'PWM_Backlight',
       subtitle: '20 kHz BL',
-      properties: { pwmSlice: 2, pwmChannel: 'A', pwmWrap: 1000, gpio: 20, pin: 'GP20', dutyCycle: 85, frequencyLabel: '20 kHz' },
+      properties: { pwmSlice: 2, pwmChannel: 'A', pwmWrap: 1000, dutyCycle: 85, frequencyLabel: '20 kHz' },
     }),
     mkPin('pin_bl', 'Pin_LCD_BL', 20, 'OUT', 528, 208, 'digital', 'green'),
   ],
@@ -616,7 +616,7 @@ const dualPioRgbMatrix = mkPreset({
     mkNode('dma_b', 'dma_channel', 256, 272, { instanceName: 'DMA_LaneB', properties: { dmaChannel: 1, transferSize: 'DMA_SIZE_32' } }),
     mkNode('pio_a', 'ws2812_driver', 512, 48, {
       instanceName: 'PIO_MatrixA',
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX', gpio: 16, pin: 'GP16' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX' },
       pioProgram: {
         programName: 'matrix_lane_a',
         pioBlock: 'PIO0',
@@ -636,7 +636,7 @@ const dualPioRgbMatrix = mkPreset({
     }),
     mkNode('pio_b', 'ws2812_driver', 512, 224, {
       instanceName: 'PIO_MatrixB',
-      properties: { pioBlock: 'PIO1', stateMachine: 'SM1', clockDiv: 18.75, fifoJoin: 'TX', gpio: 17, pin: 'GP17' },
+      properties: { pioBlock: 'PIO1', stateMachine: 'SM1', clockDiv: 18.75, fifoJoin: 'TX' },
       pioProgram: {
         programName: 'matrix_lane_b',
         pioBlock: 'PIO1',
@@ -717,18 +717,18 @@ const closedLoopServoPid = mkPreset({
     mkPin('pin_b', 'Pin_EncB', 3, 'IN', 16, 80, 'digital', 'green', { pullMode: 'PULL_UP' }),
     mkNode('quad_1', 'quad_decoder', 256, 16, {
       instanceName: 'QuadDec_Pos',
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX', gpio: 2, pin: 'GP2' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX' },
     }),
     mkPin('pin_cur', 'Pin_Current', 26, 'IN', 16, 208, 'analog', 'amber'),
     mkNode('vref_1', 'vref', 64, 240, { instanceName: 'Vref_2V048', properties: { voltageRef: '2.048V' } }),
     mkNode('adc_cur', 'adc_sar', 256, 160, {
       instanceName: 'ADC_Current',
-      properties: { gpio: 26, pin: 'GP26', adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
+      properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
     }),
     mkNode('pwm_drv', 'pwm_slice', 528, 16, {
       instanceName: 'PWM_Motor',
       subtitle: '20 kHz H-Bridge',
-      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 2000, gpio: 15, pin: 'GP15', dutyCycle: 50, frequencyLabel: '20 kHz' },
+      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 2000, dutyCycle: 50, frequencyLabel: '20 kHz' },
     }),
     mkPin('pin_pwm', 'Pin_Motor_PWM', 15, 'OUT', 768, 64, 'digital', 'green', { slewRate: 'FAST', driveStrength: '12mA' }),
     mkNode('comp_oc', 'comparator', 528, 176, { instanceName: 'Comp_OC', properties: { hysteresis: '100mV' } }),
@@ -807,7 +807,7 @@ const multiChannelAdcDmaScope = mkPreset({
     mkNode('vref_1', 'vref', 384, 192, { instanceName: 'Vref_2V5', properties: { voltageRef: '2.50V' } }),
     mkNode('adc_1', 'adc_sar', 560, 128, {
       instanceName: 'ADC_Scope',
-      properties: { gpio: 26, pin: 'GP26', adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
+      properties: { adcChannel: 0, resolutionBits: 12, sampleRateKsps: 500 },
     }),
     mkNode('dma_0', 'dma_channel', 816, 128, {
       instanceName: 'DMA_Ping',
@@ -864,7 +864,7 @@ const riscvHazard3PioStudio = mkPreset({
     mkPin('pin_d3', 'Pin_DVI_D2', 15, 'OUT', 544, 160, 'hstx', 'purple'),
     mkNode('pio_led', 'ws2812_driver', 288, 224, {
       instanceName: 'PIO_LED_RV',
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX', gpio: 16, pin: 'GP16' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX' },
       pioProgram: {
         programName: 'riscv_ws2812',
         pioBlock: 'PIO0',

@@ -140,7 +140,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'out', label: 'out', side: 'right', signal: 'digital' },
         { id: 'irq', label: 'irq', side: 'right', signal: 'irq' },
       ],
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM2', clockDiv: 1.0, fifoJoin: 'NONE', gpio: 16, pin: 'GP16' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM2', clockDiv: 1.0, fifoJoin: 'NONE' },
       pioProgram: {
         programName: 'pio_blink',
         pioBlock: 'PIO0',
@@ -173,7 +173,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       symbolKind: 'code',
       inputs: [{ id: 'in0', label: 'in_pins', side: 'left', signal: 'digital' }],
       outputs: [{ id: 'out0', label: 'out_pins', side: 'right', signal: 'digital' }],
-      properties: { pioBlock: 'PIO1', stateMachine: 'SM1', clockDiv: 2.0, fifoJoin: 'TX', gpio: 10, pin: 'GP10' },
+      properties: { pioBlock: 'PIO1', stateMachine: 'SM1', clockDiv: 2.0, fifoJoin: 'TX' },
       pioProgram: {
         programName: 'custom_wave',
         pioBlock: 'PIO1',
@@ -215,7 +215,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'ws', label: 'ws', side: 'right', signal: 'digital' },
         { id: 'bclk', label: 'bclk', side: 'right', signal: 'clock' },
       ],
-      properties: { pioBlock: 'PIO1', stateMachine: 'SM0', clockDiv: 4.0, fifoJoin: 'TX', gpio: 18, pin: 'GP18' },
+      properties: { pioBlock: 'PIO1', stateMachine: 'SM0', clockDiv: 4.0, fifoJoin: 'TX' },
     },
   },
   {
@@ -237,7 +237,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'tx', label: 'tx_fifo', side: 'left', signal: 'digital' },
       ],
       outputs: [{ id: 'out', label: 'dout', side: 'right', signal: 'digital' }],
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX', gpio: 16, pin: 'GP16' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM0', clockDiv: 18.75, fifoJoin: 'TX' },
       pioProgram: {
         programName: 'ws2812_led',
         pioBlock: 'PIO0',
@@ -275,7 +275,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
         { id: 'quadB', label: 'quadB', side: 'left', signal: 'digital' },
       ],
       outputs: [{ id: 'count', label: 'count', side: 'right', signal: 'digital' }],
-      properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX', gpio: 2, pin: 'GP2' },
+      properties: { pioBlock: 'PIO0', stateMachine: 'SM1', clockDiv: 1.0, fifoJoin: 'RX' },
     },
   },
   {
@@ -526,7 +526,7 @@ export const BLOCK_CATALOG: CatalogItem[] = [
       symbolKind: 'pwm',
       inputs: [{ id: 'duty', label: 'duty', side: 'left', signal: 'digital' }],
       outputs: [{ id: 'out', label: 'pwm_out', side: 'right', signal: 'digital' }],
-      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, gpio: 15, pin: 'GP15', dutyCycle: 50, frequencyLabel: '25 kHz' },
+      properties: { pwmSlice: 7, pwmChannel: 'B', pwmWrap: 1000, dutyCycle: 50, frequencyLabel: '25 kHz' },
     },
   },
   {

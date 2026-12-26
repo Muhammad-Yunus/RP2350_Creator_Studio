@@ -48,6 +48,7 @@ export function TopHeaderBar() {
   const {
     projectSlug,
     projectName,
+    activePresetId,
     architecture,
     dirty,
     workspaceMode,
@@ -125,8 +126,8 @@ export function TopHeaderBar() {
             </span>
           </div>
           <div className="flex items-center gap-2 text-[12px] text-white/95">
-            <span className="font-mono text-[11px] text-white/85 truncate max-w-[185px] hidden xl:inline">
-              project: {projectName || '—'}
+            <span className="font-mono text-[11px] text-white/85 truncate max-w-[200px] hidden xl:inline">
+              {activePresetId ? 'preset' : 'project'}: {projectName || '—'}
               {dirty ? ' *' : ''}
             </span>
             <span className="text-white/40 hidden xl:inline">|</span>
@@ -158,7 +159,7 @@ export function TopHeaderBar() {
                     >
                       <span className="flex items-center gap-2.5">
                         <Save className="w-4 h-4 text-slate-500 shrink-0" />
-                        <span>Save Schematic</span>
+                        <span>{activePresetId ? 'Save As Project Copy...' : 'Save Schematic'}</span>
                       </span>
                       <span className="font-mono text-[10.5px] text-slate-400">Ctrl+S</span>
                     </button>
